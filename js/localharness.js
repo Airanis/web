@@ -351,7 +351,7 @@ async function systemPrompt(body, query, withTools) {
   const s = T();
   const now = new Date().toLocaleString(config.lang, { dateStyle: "full", timeStyle: "short" });
   const parts = [s.system(config.name, now)];
-  const where = body.location?.place || body.location?.label || (body.location?.lat !== undefined ? `${body.location.lat}, ${body.location.lon}` : "") || prefs().place;
+  const where = body.location?.place || body.location?.label || (body.location?.lat !== undefined ? `${Number(body.location.lat).toFixed(2)}, ${Number(body.location.lon).toFixed(2)}` : "") || prefs().place;
   if (where) parts.push(s.place(where));
   if (withTools) parts.push(s.tools);
   const memories = body.memory === "explicit" ? [] : body.memories || [];
