@@ -1,0 +1,17 @@
+{
+  "name": "Airanis",
+  "welcome": { "en": "How can I help?", "fr": "Comment puis-je t'aider ?" },
+  "lang": "",
+  "gateway": "/airanis",
+  "harnessPath": "/api/harness",
+  "storePath": "/api/store",
+  "memoryName": "chat",
+  "oidc": {
+    "issuer": "https://auth.example.org",
+    "clientId": "airanis-web",
+    "scopes": "openid profile email groups offline_access",
+    "authorizationEndpoint": "",
+    "tokenEndpoint": ""
+  },
+  "profiles": { "adminGroups": ["admins"], "childGroups": [] }
+}

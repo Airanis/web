@@ -1,0 +1,148 @@
+# Airanis Web
+
+The web app of an Airanis server: an installable PWA that talks to the [Airanis Gateway](https://github.com/airanis/gateway)
+like the Android app does. Plain HTML, CSS and JavaScript modules: no build step, no dependency, nothing loaded from
+another site.
+
+Apache-2.0. Part of [Airanis](https://github.com/airanis).
+
+## What it does
+
+- **Sign-in with OpenID Connect**: authorization code with PKCE (S256), as a public client (no secret in a web page).
+  Only the ID token goes to the gateway; the session is renewed with the refresh token, one renewal at a time across
+  tabs (providers such as Authelia revoke the session when a rotated refresh token is replayed).
+- **The chat**: streamed answers in Markdown, stop, answer again, copy; the widgets and files tools give under each
+  answer, the tools called. If the connection drops, the answer the harness kept is read back. Conversations are the
+  store's (kind `conversation`), the same as on the phone; a project's conversation keeps its memory and instructions.
+  **Attachments** (button, drag and drop, paste): pictures go to the model; text files, and the text the harness reads
+  in a PDF or an office document (`POST /extract`), go with the message as `<document>` blocks; long texts, sounds,
+  videos and scanned PDFs go whole to the tools. The model, personal instructions, deep thinking and the position
+  (the browser's, or a usual place) are chosen in Settings.
+- **Projects**: their conversations, sub-projects, library; created and edited here (name, instructions, parent,
+  colour, deep thinking, pinned, archived).
+- **Library**: documents read into memory (their passages indexed in the project's or the chat memory, so the
+  assistant finds them), the creations of the tools, and the **vault** (encrypted files, opened with a code).
+- **Tasks** (by category, folded, a colour each, checklists), **notes** (saved while typing) and the **calendar**
+  (four weeks, repeating events expanded by the harness, events added and edited).
+- **Mini-apps**: those described without code (`config.blocks`): blocks filled by a tool or a question, kept in the
+  browser and refreshed when due, tabs, search fields with chips and filters, actions, pages, "Talk about it"; their
+  `local` blocks are drawn by the browser (metronome, tuner, recorder). Web mini-apps (`config.url`) open in a frame;
+  a gateway path goes with the person's sign-in (the service worker adds the token to that folder's requests from the
+  frame only). Native mini-apps of the Android app are left out. Mini-apps can be hidden in Settings.
+- **Notifications** (Web Push): reminders, finished work, messages and mentions, from the store (`[push]` with a VAPID
+  key); a touch opens the conversation.
+- **Settings › Usage**: the harness's usage log (summary, each tool, mini-apps, accounts for administrators).
+- **Widgets**: markdown, list, stats, chart (bars, lines), table, gallery, file (download); any other type is shown as
+  its data.
+
+## Local mode
+
+With `"local": true` in `config.json`, the app needs no server of its own: no sign-in, and the conversations, projects,
+tasks, notes, calendar (repeating events expanded in the browser) and memory are kept in this browser (IndexedDB). The
+model is a third-party API the browser calls itself, set in Settings: an OpenAI-compatible one (`…/v1`, the model
+may stay empty: the first one it lists) or Claude's. It must answer CORS for the app's origin (OpenAI and Claude do).
+
+- **Anonymized**: before a request leaves, e-mails, phone numbers, IBANs, cards, identity numbers, addresses, IPs,
+  positions and links become tokens (`EMAIL_1`…), put back in the answer as it streams (the rules of
+  `anonymize/rules.json`, shared with the Android app; names and places need a recognizer, which only the Android app
+  runs). Under each answer, a button shows what left, as it left; Settings list the last 100 requests.
+- **Tools**: memory, tasks, notes, calendar (on this browser's data), and Wikipedia, Open-Meteo weather and a SearXNG
+  search if one is set. The web tools get the arguments anonymized: a hidden value is never sent out.
+- **Learning**: after each answer, the lasting facts it told are kept in the memory (can be turned off).
+- The API key is encrypted with a key the browser made and cannot give out (WebCrypto). The connection uses the
+  browser's TLS: post-quantum with the servers that offer it, which a page cannot require.
+
+Not in local mode: the library, mini-apps, vault, notifications and usage (they live on a server).
+
+### Publishing it for others
+
+The app in local mode is a static site: whoever opens it uses their own key, and nothing passes through its host but
+the files. `tools/build-pages.sh <folder> [domain]` makes that site from the last commit (local mode, a strict
+Content-Security-Policy in the page); `tools/publish-pages.sh <domain>` puts it on the `gh-pages` branch, for GitHub
+Pages. Give it an origin of its own (a subdomain): the browser keeps keys and conversations per origin.
+
+## Install
+
+1. Serve these files (any static server). Put the gateway under the same origin, e.g. `/airanis/` (no CORS needed).
+2. Copy `config.example.json` to `config.json` and set:
+   - `gateway`: where the gateway answers, relative to the site (`/airanis`) or absolute;
+   - `oidc.issuer`, `oidc.clientId`; `authorizationEndpoint` and `tokenEndpoint` if the provider's discovery document
+     does not allow cross-origin reads (otherwise read from `<issuer>/.well-known/openid-configuration`);
+   - `memoryName`: the user's chat memory (as the Android app's `memory.name`); `profiles`: the admin and child groups;
+   - `name`, `welcome` (text, or `{"en": …, "fr": …}`), `lang` (`en`, `fr`; empty: the browser's).
+3. At the provider, a **public** client with PKCE required, the redirect URI `https://<site>/` (the app's folder,
+   exactly), the scopes `openid profile email groups offline_access` and the grants `authorization_code` and
+   `refresh_token`. The token endpoint must allow cross-origin requests from the site.
+4. Add the client id to the gateway's `[oidc] audiences`.
+5. Replace `manifest.webmanifest` and `icons/` with your own name and icons if you like.
+
+### Authelia
+
+```yaml
+identity_providers:
+  oidc:
+    cors:
+      endpoints: ['token']
+      allowed_origins_from_client_redirect_uris: true
+    clients:
+      - client_id: 'airanis-web'
+        client_name: 'Airanis Web'
+        public: true
+        authorization_policy: 'two_factor'
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+        redirect_uris: ['https://app.example.org/']
+        scopes: ['openid', 'profile', 'email', 'groups', 'offline_access']
+        response_types: ['code']
+        grant_types: ['authorization_code', 'refresh_token']
+        token_endpoint_auth_method: 'none'
+```
+
+### Caddy
+
+```caddy
+app.example.org {
+    handle_path /airanis/* {
+        reverse_proxy 127.0.0.1:8780 {
+            transport http {
+                read_timeout 7200s
+            }
+        }
+    }
+    handle {
+        header Content-Security-Policy "default-src 'self'; connect-src 'self' https://auth.example.org; img-src 'self' blob: data: https:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+        header Cache-Control no-cache          # small files, checked again each time: an update shows at once
+        root * /srv/airanis-web
+        file_server
+    }
+}
+```
+
+## Security
+
+- Every text from the server is put in the page as text; the Markdown renderer escapes everything before adding its
+  own tags, and links keep to `http(s)` and `mailto`. Serve it with a strict Content-Security-Policy (above).
+- The session (ID and refresh tokens) is kept in the browser's local storage: sign out on a shared computer.
+- The service worker caches the app's own files only, never what the gateway answers. It holds the ID token in memory
+  only to sign the requests a web mini-app's frame makes under its own folder of the gateway.
+- A web mini-app under the gateway runs with the app's origin (no sandbox): publish only pages you trust.
+
+## Disclaimer
+
+Airanis is free software made by an individual, provided "as is", without warranty of any kind, as its
+[license](LICENSE) states (sections 7 and 8). You run it, and you are responsible for how you use it.
+
+- **An AI can be wrong.** Check important information, above all medical, legal or financial. Never rely on it in an
+  emergency.
+- **Third-party APIs.** With one, your messages go to that provider, under its terms and at your expense, with your own
+  API key. Anonymization reduces what is sent; it is not infallible. The `child` profile is refused when the model is a
+  third-party API.
+- **Not affiliated.** Names such as Claude, Anthropic, OpenAI, Google or Android belong to their owners and are cited
+  only to describe compatibility. Airanis is neither affiliated with nor endorsed by them.
+
+Privacy: <https://airanis.org/legal.html#app-privacy>.
+
+## License
+
+Apache License 2.0, see `LICENSE` and `NOTICE`.
+Copyright 2026 Vincent (airanis.org).

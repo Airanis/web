@@ -1,0 +1,248 @@
+// The chat: a conversation kept in the store (kind "conversation", the same documents as the Android app), answers
+// streamed from the harness, the widgets and tool calls under each answer.
+
+import { h, icon, iconButton, clear, toast, uuid, dialog } from "./ui.js";
+import { config, t, local } from "./config.js";
+import { profile } from "./auth.js";
+import * as api from "./api.js";
+import { mdElement } from "./md.js";
+import { widget } from "./widgets.js";
+import { attachment, pick } from "./files.js";
+import { prefs, location } from "./prefs.js";
+import * as sentView from "./sent.js";
+
+export function newConversation(about = null) {
+  const now = Date.now();
+  const c = { id: uuid(), title: about?.title || "", createdAt: now, updatedAt: now, origin: "web", projectId: null,
+    pinned: false, archived: false, messages: [] };
+  if (about) {
+    const own = { ...about };
+    delete own.prepare;
+    c.miniapp = own;
+    const g = own.greeting;
+    if (g?.text) {
+      const name = (profile()?.name || "").split(" ")[0];
+      c.messages.push({ role: "assistant", content: String(g.text).replace(/\{\{user\}\}/g, name) });
+    }
+  }
+  return c;
+}
+
+/** What a turn sends besides the messages: the project's memory, instructions, tools; the mini-app's. */
+function turnOptions(conv, projects) {
+  const p = conv.projectId ? projects.get(conv.projectId) : null;
+  const chain = [];
+  for (let x = p; x && !chain.includes(x); x = x.parentId ? projects.get(x.parentId) : null) chain.unshift(x);
+  const about = conv.miniapp || null;
+  const instructions = [chain.map((x) => x.instructions).filter(Boolean).join("\n\n"), about?.context || ""].filter(Boolean).join("\n\n");
+  // "only": the mini-app's tool groups and no others (no routing, nothing added by the words of the message).
+  const only = !!about?.only && !!about?.tools?.length;
+  const tools = only ? [...about.tools] : [...new Set([...(p?.tools || []), ...(about?.tools || [])])];
+  const memories = p ? [p.memory || `p-${p.id}`] : [config.memoryName];
+  const mine = prefs();
+  return { instructions: [mine.instructions.trim(), instructions].filter(Boolean).join("\n\n"), tools, memories,
+    think: p ? !!p.think : mine.think, explicit: about?.memory === "explicit", model: mine.model, only };
+}
+
+/**
+ * Draws [conv] in [root]. ctx: {projects: Map, save(conv), changed(conv), prompt: text to put in the field,
+ * openPage(spec)}. Returns nothing; the view lives until the root is cleared.
+ */
+export function render(root, conv, ctx) {
+  clear(root);
+  let controller = null;
+  const scroller = h("div", { class: "scroll" });
+  const list = h("div", { class: "messages" });
+  const field = h("textarea", { rows: 1, placeholder: t("message"), "aria-label": t("message") });
+  const sendBtn = h("button", { class: "icon-btn send", title: t("send"), "aria-label": t("send"), onclick: () => (controller ? stop() : send()) }, icon("send"));
+  let pending = [];        // attachments of the next message: {name, image?, document?, file?, original?}
+  const chipsEl = h("div", { class: "attachments" });
+  const attachBtn = iconButton("attach", t("attach"), async () => add(await pick()));
+  const composer = h("div", { class: "composer-wrap" }, chipsEl, h("div", { class: "composer" }, attachBtn, field, sendBtn));
+  const home = h("div", { class: "home" }, h("h2", { text: local(config.welcome) || config.name }),
+    conv.projectId && ctx.projects.get(conv.projectId) ? h("p", { class: "muted", text: t("in_project", { name: ctx.projects.get(conv.projectId).name }) }) : null);
+  const aboutBar = h("div", { class: "about-bar" });
+  root.append(h("div", { class: "chat", style: { height: "100%", display: "flex", flexDirection: "column" } },
+    scroller, composer));
+  scroller.append(aboutBar, home, list);
+
+  function drawPending() {
+    clear(chipsEl);
+    chipsEl.hidden = !pending.length;
+    pending.forEach((a, i) => chipsEl.append(h("span", { class: "chip attachment" }, a.name,
+      h("button", { class: "x", title: t("delete"), "aria-label": t("delete"), text: "×", onclick: () => { pending.splice(i, 1); drawPending(); fit(); } }))));
+  }
+
+  async function add(list) {
+    for (const f of list) {
+      const busy = { name: `${f.name}…` };
+      pending.push(busy); drawPending();
+      try { Object.assign(busy, await attachment(f), { name: f.name }); }
+      catch (e) { pending.splice(pending.indexOf(busy), 1); toast(t("file_failed", { name: f.name })); }
+      drawPending(); fit();
+    }
+  }
+
+  root.addEventListener("dragover", (e) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); });
+  root.addEventListener("drop", (e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); add([...e.dataTransfer.files]); } });
+  field.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) { e.preventDefault(); add(files); }
+  });
+  drawPending();
+
+  const fit = () => { field.style.height = "auto"; field.style.height = Math.min(field.scrollHeight, window.innerHeight * 0.4) + "px"; sendBtn.disabled = !controller && (!field.value.trim() && !pending.some((a) => a.image || a.document || a.file) || pending.some((a) => a.name.endsWith("…"))); };
+  field.addEventListener("input", fit);
+  field.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && window.matchMedia("(pointer: fine)").matches) { e.preventDefault(); if (!controller) send(); }
+  });
+  if (ctx.prompt) field.value = ctx.prompt;
+  fit();
+
+  const atBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+  const toBottom = () => { scroller.scrollTop = scroller.scrollHeight; };
+
+  function renderAbout() {
+    clear(aboutBar);
+    const acts = (conv.miniapp?.actions || []).filter((a) => a.open || a.restart);
+    if (acts.length) aboutBar.append(h("div", { class: "chips" }, acts.map((a) => h("button", { class: "chip",
+      text: a.label || (a.restart ? t("new_chat") : a.open?.title || ""),
+      onclick: () => (a.restart ? ctx.restart?.(conv.miniapp) : ctx.openPage?.(a.open)) }))));
+  }
+
+  function messageView(m, i) {
+    if (m.role === "user") return h("div", { class: "msg user" }, m.content,
+      m.files?.length ? h("div", { class: "msg-files" }, m.files.map((n) => h("span", { class: "chip small", text: n }))) : null);
+    const el = h("div", { class: `msg assistant ${m.failed ? "failed" : ""}` });
+    fill(el, m, i);
+    return el;
+  }
+
+  function fill(el, m, i) {
+    clear(el);
+    if (m.content) el.append(mdElement(m.content));
+    if (m.status) el.append(h("div", { class: "status" }, h("span", { class: "spinner" }), " ", m.status));
+    if (m.widgets?.length) el.append(h("div", { class: "widgets" }, m.widgets.map((w) => widget(w, {
+      prompt: (p) => { field.value = p; fit(); field.focus(); }, open: (spec) => ctx.openPage?.(spec) }))));
+    if (m.creations?.length) el.append(widget({ type: "file", title: "", data: { items: m.creations } }));
+    if (m.tools?.length) el.append(h("details", { class: "tools" }, h("summary", { text: t("tools_used", { n: m.tools.length }) }),
+      m.tools.map((c) => h("div", {}, h("strong", { text: `${c.label || c.group}${c.tool ? " · " + c.tool : ""}${c.ok === false ? " ✗" : ""}` }),
+        c.arguments ? h("pre", { text: c.arguments }) : null, c.result ? h("pre", { text: c.result }) : null))));
+    if (!m.live && m.content) {
+      const last = i === conv.messages.length - 1;
+      el.append(h("div", { class: "msg-actions" },
+        iconButton("copy", t("copy"), () => navigator.clipboard?.writeText(m.content).then(() => toast(t("copied"))), "small"),
+        last && !controller ? iconButton("regenerate", t("regenerate"), regenerate, "small") : null,
+        // Local mode: what left for the API for this answer, as it left (anonymized).
+        m.sent ? iconButton("lock", t("local_sent"), () => sentView.show(sentView.parse(m.sent)), "small") : null));
+    }
+  }
+
+  function draw() {
+    clear(list);
+    home.hidden = conv.messages.length > 0;
+    renderAbout();
+    conv.messages.forEach((m, i) => list.append(messageView(m, i)));
+    toBottom();
+  }
+
+  function stop() { controller?.abort(); }
+
+  async function regenerate() {
+    const lastUser = conv.messages.map((m) => m.role).lastIndexOf("user");
+    if (lastUser < 0) return;
+    conv.messages = conv.messages.slice(0, lastUser + 1);
+    draw();
+    await answer();
+  }
+
+  async function send() {
+    const text = field.value.trim();
+    const ready = pending.filter((a) => !a.name.endsWith("…"));
+    if (!text && !ready.length) return;
+    field.value = "";
+    pending = [];
+    drawPending();
+    fit();
+    if (!conv.title) conv.title = (text || ready[0].name).split("\n")[0].slice(0, 48);
+    const msg = { role: "user", content: text };
+    if (ready.length) msg.files = ready.map((a) => a.name);
+    const docs = ready.map((a) => a.document).filter(Boolean).join("\n\n");
+    if (docs) msg.documents = docs;
+    conv.messages.push(msg);
+    draw();
+    await answer(ready.map((a) => a.image).filter(Boolean), ready.flatMap((a) => [a.file, a.original]).filter(Boolean));
+  }
+
+  async function answer(images = [], files = []) {
+    const o = turnOptions(conv, ctx.projects);
+    const messages = [];
+    if (o.instructions) messages.push({ role: "system", content: o.instructions });
+    for (const m of conv.messages) if (!m.failed) messages.push({ role: m.role, content: m.documents ? `${m.content}\n\n${m.documents}` : m.content });
+    const body = { messages, model: o.model, think: o.think, tools: o.tools, memories: o.memories, shared: [], provenance: "web",
+      capture: false, conversation: conv.id, project: conv.projectId || "", assistant: "" };
+    if (o.explicit) body.memory = "explicit";
+    if (o.only) { body.routing = false; body.only_tools = true; }
+    if (images.length) body.images = images;
+    if (files.length) body.files = files;
+    const where = await location();
+    if (where) body.location = where;
+    const m = { role: "assistant", content: "", status: t("thinking"), widgets: [], tools: [], creations: [], live: true };
+    conv.messages.push(m);
+    conv.updatedAt = Date.now();
+    ctx.save(conv);                                        // the question is kept even if the answer fails
+    const index = conv.messages.length - 1;
+    const el = messageView(m, index);
+    list.append(el);
+    home.hidden = true;
+    toBottom();
+    controller = new AbortController();
+    sendBtn.replaceChildren(icon("stop"));
+    sendBtn.title = t("stop");
+    sendBtn.disabled = false;
+    let pending = 0;
+    const redraw = () => {
+      if (pending) return;
+      pending = requestAnimationFrame(() => { pending = 0; const stick = atBottom(); fill(el, m, index); if (stick) toBottom(); });
+    };
+    try {
+      await api.chat(body, (e) => {
+        switch (e.type) {
+          case "text": m.content += e.text; m.status = ""; break;
+          case "status": m.status = e.status === "reconnecting" ? t("reconnecting") : e.status === "anonymized" ? t("local_anonymized", { n: e.detail }) : (e.detail || t("working")); break;
+          case "tool": m.tools.push(e.call); break;
+          case "widget": m.widgets.push(e.widget); break;
+          case "creation": m.creations.push(e.creation); break;
+          case "error": m.failed = !m.content; m.content = m.content || (e.message === "connection lost" ? t("connection_lost") : e.message.startsWith("local_") ? t(e.message) : e.message); m.status = ""; break;
+          case "sent": m.sent = e.text; break;
+          case "done": m.status = ""; break;
+        }
+        redraw();
+      }, controller.signal);
+    } catch (e) {
+      if (!controller.signal.aborted) {
+        m.failed = !m.content;
+        // Local mode: an API the browser cannot reach (offline, or no CORS for this page) fails as "Failed to fetch".
+        const why = config.local && e instanceof TypeError ? t("local_unreachable") : e.message;
+        m.content = m.content || why || t("unavailable");
+      }
+    }
+    m.status = "";
+    for (const k of ["widgets", "tools", "creations"]) if (!m[k].length) delete m[k];
+    delete m.status;
+    delete m.live;
+    controller = null;
+    sendBtn.replaceChildren(icon("send"));
+    sendBtn.title = t("send");
+    conv.updatedAt = Date.now();
+    ctx.save(conv);
+    if (pending) cancelAnimationFrame(pending);
+    pending = 0;
+    fill(el, m, index);
+    fit();
+    ctx.changed?.(conv);
+  }
+
+  draw();
+  field.focus();
+}
