@@ -96,8 +96,23 @@ function s(tag, attrs, ...kids) {
   return el;
 }
 
-/** Bars or lines, several series, a legend; values in [labels] order. */
+/** A chart; with "views" ([{label, and any of kind, labels, series, unit}]), chips switch between views of the same data. */
 function chart(d) {
+  const views = (Array.isArray(d.views) ? d.views : []).filter((v) => v && String(v.label || "").trim());
+  if (!views.length) return chartBody(d);
+  const holder = h("div", {});
+  const chips = views.map((v, i) => h("button", { class: "chip small", type: "button", onclick: () => show(i) }, String(v.label)));
+  function show(k) {
+    const { label, ...own } = views[k];
+    holder.replaceChildren(chartBody({ ...d, ...own }));
+    chips.forEach((c, i) => { c.classList.toggle("on", i === k); c.setAttribute("aria-pressed", String(i === k)); });
+  }
+  show(Math.max(0, views.findIndex((v) => v.label === d.view)));
+  return h("div", {}, h("div", { class: "chips", style: { marginBottom: "8px" } }, chips), holder);
+}
+
+/** Bars or lines, several series, a legend; values in [labels] order. */
+function chartBody(d) {
   const labels = (d.labels || []).map(String);
   const series = (d.series || []).map((x, i) => ({ name: String(x.name || ""), color: x.color || PALETTE[i % PALETTE.length],
     values: (x.values || []).map((v) => (typeof v === "number" ? v : parseFloat(v))) }));
