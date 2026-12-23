@@ -1,0 +1,268 @@
+// The gateway: every call carries the ID token; a 401 renews it once and tries again.
+
+import { config } from "./config.js";
+import { token } from "./auth.js";
+import { uuid } from "./ui.js";
+import * as localdb from "./localdb.js";
+import * as localHarness from "./localharness.js";
+import { occurrences as localOccurrences } from "./localcal.js";
+
+// Local mode (config.local): no server of the installation. The store's documents, the memory and the harness are
+// this browser's (localdb.js, localharness.js); what needs a server answers so (ApiError 501).
+const noServer = () => { throw new ApiError("local", 501); };
+
+export class ApiError extends Error {
+  constructor(message, status) { super(message); this.status = status; }
+}
+
+export function url(path) { return config.gateway.replace(/\/$/, "") + path; }
+
+export async function request(path, { method = "GET", body, headers = {}, signal } = {}) {
+  if (config.local) noServer();
+  const send = async (force) => {
+    const t = await token(force);
+    if (!t) throw new ApiError("signed out", 401);
+    const h = { ...headers, Authorization: `Bearer ${t}` };
+    let b = body;
+    if (body !== undefined && !(body instanceof FormData) && !(body instanceof Blob) && typeof body !== "string") { h["Content-Type"] = "application/json"; b = JSON.stringify(body); }
+    return fetch(url(path), { method, headers: h, body: b, signal });
+  };
+  let r = await send(false);
+  if (r.status === 401) r = await send(true);
+  if (!r.ok) {
+    let detail = "";
+    try { const j = await r.json(); detail = typeof j.detail === "string" ? j.detail : j.error || ""; } catch { /* not JSON */ }
+    throw new ApiError(detail || `HTTP ${r.status}`, r.status);
+  }
+  return r;
+}
+
+export async function json(path, opts) {
+  const r = await request(path, opts);
+  const text = await r.text();
+  return text ? JSON.parse(text) : {};
+}
+
+const enc = encodeURIComponent;
+
+// Harness -----------------------------------------------------------------------------------------------------------
+
+function widgetsOf(j) { return { text: j.text || "", widgets: Array.isArray(j.widgets) ? j.widgets : [] }; }
+
+/** One tool without the model (a mini-app's block or action): its text and widgets. */
+export async function toolCall(name, args = {}, files = null, miniApp = "") {
+  const [group, tool] = String(name).split(/\.(.*)/s);
+  const body = { group, tool: tool || "", arguments: args };
+  if (files?.length) body.files = files;
+  if (miniApp) body.source = `miniapp:${miniApp}`;
+  return widgetsOf(await json(`${config.harnessPath}/tool_call`, { method: "POST", body }));
+}
+
+/** One question whose answer is a widget (markdown, list…), with these tool groups. */
+export async function ask(prompt, tools, widget = "markdown", title = "", miniApp = "") {
+  const body = { prompt, tools, widget, title };
+  if (miniApp) body.source = `miniapp:${miniApp}`;
+  return widgetsOf(await json(`${config.harnessPath}/ask`, { method: "POST", body }));
+}
+
+/** Registers the blocks of mini-app [app] worked out at night by the server (settings put in; none: forgotten);
+ *  returns what was: {blocks: {id: {at, widgets}}, next}. */
+export async function night(app, blocks) {
+  return json(`${config.harnessPath}/miniapps/${encodeURIComponent(app)}/night`, { method: "POST", body: { blocks } });
+}
+
+/** The screen of a mini-app composed by the model from its description ("generate"): {config, key, edited}. */
+export async function layout(app, label, prompt, tools, settings, regenerate = false) {
+  return json(`${config.harnessPath}/miniapps/layout`, { method: "POST", body: { app, label, prompt, tools, settings, regenerate } });
+}
+
+/**
+ * Sends the conversation and calls onEvent for each event of the NDJSON stream (see the harness's loop.py):
+ * {text} {status, detail} {tool_call} {widget} {creation} {done, tools_used} {error}. When the stream ends without
+ * "done" (the network dropped), the answer the harness kept is read back (GET /chat/turns/{turn}).
+ */
+export async function chat(body, onEvent, signal) {
+  if (config.local) return localHarness.chat(body, onEvent, signal);
+  const turn = uuid();
+  const r = await request(`${config.harnessPath}/chat`, { method: "POST", body: { ...body, turn }, signal });
+  let received = 0;
+  const seen = new Set();
+  const handle = (e) => {
+    if (e.error) { onEvent({ type: "error", message: String(e.error) }); return true; }
+    if (e.done) { onEvent({ type: "done", tools: e.tools_used || [] }); return true; }
+    if (e.message?.content) { received += e.message.content.length; onEvent({ type: "text", text: e.message.content }); }
+    else if (e.tool_call) onEvent({ type: "tool", call: e.tool_call });
+    else if (e.widget) { seen.add("w:" + (e.widget.id || "")); onEvent({ type: "widget", widget: e.widget }); }
+    else if (e.creation) { seen.add(e.creation.id); onEvent({ type: "creation", creation: e.creation }); }
+    else if (e.status) onEvent({ type: "status", status: e.status, detail: e.text || "" });
+    return false;
+  };
+  try {
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line) continue;
+        let e;
+        try { e = JSON.parse(line); } catch { continue; }
+        if (handle(e)) return;
+      }
+    }
+    if (buf.trim()) { try { if (handle(JSON.parse(buf))) return; } catch { /* partial line */ } }
+  } catch (e) {
+    if (signal?.aborted) throw e;
+  }
+  await recover(turn, received, seen, onEvent, signal);
+}
+
+async function recover(turn, already, seen, onEvent, signal) {
+  onEvent({ type: "status", status: "reconnecting", detail: "" });
+  let received = already;
+  for (let attempt = 0; attempt < 120; attempt++) {
+    if (attempt) await new Promise((res) => setTimeout(res, 5000));
+    if (signal?.aborted) return;
+    let s;
+    try { s = await json(`${config.harnessPath}/chat/turns/${enc(turn)}`); }
+    catch (e) { if (e.status === 404) { onEvent({ type: "error", message: "connection lost" }); return; } continue; }
+    const text = s.text || "";
+    if (text.length > received) { onEvent({ type: "text", text: text.slice(received) }); received = text.length; }
+    for (const c of s.creations || []) if (!seen.has(c.id)) { seen.add(c.id); onEvent({ type: "creation", creation: c }); }
+    for (const w of s.widgets || []) if (!seen.has("w:" + w.id)) { seen.add("w:" + w.id); onEvent({ type: "widget", widget: w }); }
+    if (s.done) { onEvent(s.error ? { type: "error", message: s.error } : { type: "done", tools: [] }); return; }
+  }
+  onEvent({ type: "error", message: "connection lost" });
+}
+
+// Store -------------------------------------------------------------------------------------------------------------
+
+function records(j) {
+  return (j.records || []).map((r) => {
+    let data = null;
+    if (r.data && r.data !== "null") { try { data = typeof r.data === "string" ? JSON.parse(r.data) : r.data; } catch { data = null; } }
+    return { id: r.id, data, version: r.version, deleted: !!r.deleted };
+  });
+}
+
+export async function list(kind) {
+  if (config.local) return localdb.list(kind);
+  return records(await json(`${config.storePath}/entities/${enc(kind)}?records_only=1`));
+}
+
+export async function put(kind, id, data) {
+  if (config.local) return localdb.put(kind, id, data);
+  return json(`${config.storePath}/entities/${enc(kind)}/${enc(id)}`, { method: "PUT", body: data });
+}
+
+export async function remove(kind, id) {
+  if (config.local) return localdb.remove(kind, id);
+  return json(`${config.storePath}/entities/${enc(kind)}/${enc(id)}`, { method: "DELETE" });
+}
+
+/** Mini-apps the person may see (the store applies profiles, groups and the administrator's choices). */
+export async function miniApps() {
+  if (config.local) return [];
+  const j = await json(`${config.storePath}/miniapps`);
+  return (j.items || []).map((it) => ({ id: it.id, label: it.label || it.id, description: it.description || "", icon: it.icon || "", config: it.config || {} }));
+}
+
+/** A file the store keeps (a tool's creation) or one the gateway serves (a path), as a Blob. */
+export async function blob(item) {
+  const path = item.url?.startsWith("/") ? item.url : `${config.storePath}/attachments/${enc(item.attachment || "")}`;
+  return (await request(path)).blob();
+}
+
+/** Writes a file in the store (an attachment the account owns). */
+export async function putAttachment(id, file, name) {
+  return json(`${config.storePath}/attachments/${enc(id)}`, { method: "PUT", body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream", "X-Airanis-Filename": enc(name || file.name || "file") } });
+}
+
+export async function removeAttachment(id) {
+  return json(`${config.storePath}/attachments/${enc(id)}`, { method: "DELETE" });
+}
+
+// Harness: models, tools, usage, calendar, text of files -------------------------------------------------------------
+
+export async function models() { return config.local ? localHarness.models() : json(`${config.harnessPath}/models`); }
+
+/** Tool groups: {id: {label, description, category, tools: [{name, description}]}}. */
+export async function tools() { return json(`${config.harnessPath}/tools`); }
+
+export async function usage(days, everyone = false) {
+  return json(`${config.harnessPath}/usage?days=${days}${everyone ? "&everyone=true" : ""}`);
+}
+
+/** Occurrences between two days (YYYY-MM-DD, end excluded), series expanded by the harness. */
+export async function occurrences(start, end) {
+  if (config.local) return localOccurrences((await localdb.list("event")).map((r) => r.data).filter((x) => x?.id), start, end);
+  return (await json(`${config.harnessPath}/calendar/occurrences?start=${start}&end=${end}`)).items || [];
+}
+
+/** The text of a file the browser cannot read (PDF, Word, OpenDocument…): {text, scanned}. */
+export async function extract(file) {
+  return json(`${config.harnessPath}/extract`, { method: "POST", body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream", "X-Airanis-Filename": enc(file.name || "file") } });
+}
+
+// Memory: passages of the library ------------------------------------------------------------------------------------
+
+/** Replaces the passages of [group] in memory [name] ([] deletes them). */
+export async function indexPassages(name, group, passages) {
+  const items = passages.map(([text, meta], i) => ({ id: `${group}-${i}`, text, meta }));
+  return json(`${config.memoryPath}/memories/${enc(name)}/bulk`, { method: "POST", body: { groupe: group, items } });
+}
+
+// Vault ----------------------------------------------------------------------------------------------------------------
+
+let vaultSession = "", vaultUsed = 0;
+const VAULT_IDLE = 9 * 60_000;
+export function vaultOpen() { return !!vaultSession && Date.now() - vaultUsed < VAULT_IDLE; }
+function vaultHeaders(extra = {}) {
+  vaultUsed = Date.now();
+  return vaultOpen() ? { ...extra, "X-Airanis-Vault": vaultSession } : extra;
+}
+const vaultBase = () => `${config.storePath}/vault`;
+
+export const vault = {
+  async state() {
+    const j = await json(`${vaultBase()}/state`, { headers: vaultHeaders() });
+    if (!j.open) vaultSession = "";
+    return j;
+  },
+  async create(code) {
+    const j = await json(`${vaultBase()}/create`, { method: "POST", body: { code }, headers: vaultHeaders() });
+    vaultSession = j.session || ""; vaultUsed = Date.now();
+    return j.recovery || "";
+  },
+  async open(code, recovery = "") {
+    const j = await json(`${vaultBase()}/open`, { method: "POST", body: recovery ? { recovery } : { code }, headers: vaultHeaders() });
+    vaultSession = j.session || ""; vaultUsed = Date.now();
+  },
+  async close() {
+    try { await json(`${vaultBase()}/close`, { method: "POST", body: {}, headers: vaultHeaders() }); } finally { vaultSession = ""; }
+  },
+  async list() { return (await json(`${vaultBase()}/items`, { headers: vaultHeaders() })).items || []; },
+  async get(id) {
+    try { return await (await request(`${vaultBase()}/items/${enc(id)}`, { headers: vaultHeaders() })).blob(); }
+    catch (e) { if (e.status === 401) vaultSession = ""; throw e; }
+  },
+  async remove(id) { return json(`${vaultBase()}/items/${enc(id)}`, { method: "DELETE", headers: vaultHeaders() }); },
+  async add(file, source = "web") {
+    return json(`${vaultBase()}/items`, { method: "PUT", body: file, headers: vaultHeaders({
+      "Content-Type": file.type || "application/octet-stream", "X-Airanis-Filename": enc(file.name || "file"), "X-Airanis-Source": enc(source) }) });
+  },
+  async fromAttachment(id) { return json(`${vaultBase()}/items/from-attachment/${enc(id)}`, { method: "POST", body: {}, headers: vaultHeaders() }); },
+};
+
+// Push -----------------------------------------------------------------------------------------------------------------
+
+export async function pushKey() { return json(`${config.storePath}/push/key`); }
+export async function pushSubscribe(sub) { return json(`${config.storePath}/push/subscribe`, { method: "POST", body: sub }); }
+export async function pushUnsubscribe(endpoint) { return json(`${config.storePath}/push/unsubscribe`, { method: "POST", body: { endpoint } }); }

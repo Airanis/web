@@ -1,0 +1,7 @@
+{
+  "name": "Airanis",
+  "local": true,
+  "welcome": { "en": "How can I help?", "fr": "Comment puis-je t'aider ?" },
+  "lang": "",
+  "memoryName": "chat"
+}
