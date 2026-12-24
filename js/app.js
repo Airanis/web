@@ -11,6 +11,7 @@ import * as chat from "./chat.js";
 import * as miniapp from "./miniapp.js";
 import * as views from "./views.js";
 import * as push from "./push.js";
+import * as sharing from "./sharing.js";
 import { prefs } from "./prefs.js";
 import { firstRun } from "./localviews.js";
 
@@ -39,7 +40,8 @@ scrim.addEventListener("click", () => openDrawer(false));
 
 /** What the store keeps of a conversation: no transient state (a status line), no empty lists. */
 function clean(conv) {
-  return { ...conv, messages: conv.messages.map((m) => {
+  // An answer not begun is not kept: others would see it empty, for ever if it fails.
+  return { ...conv, messages: conv.messages.filter((m) => !m.live || m.content || m.widgets?.length || m.creations?.length).map((m) => {
     const o = { ...m };
     delete o.status;
     delete o.live;
@@ -55,15 +57,21 @@ function save(conv) {
   state.drafts.delete(conv.id);
   // One write at a time per conversation, the last one wins.
   const prev = saving.get(conv.id) || Promise.resolve();
-  const next = prev.then(() => api.put("conversation", conv.id, clean(conv))).catch((e) => toast(`${t("unavailable")} (${e.message})`));
+  const next = prev.then(() => sharing.send(conv, clean(conv), () => chat.busy(conv)))
+    .then((news) => { if (news) chat.changed(conv); }).catch((e) => toast(`${t("unavailable")} (${e.message})`));
+  next.pending = true;
+  next.finally(() => { next.pending = false; });
   saving.set(conv.id, next);
   drawDrawer();
 }
 
 async function loadConversations() {
   const [convs, projects] = await Promise.all([api.list("conversation"), api.list("project").catch(() => [])]);
+  const before = new Map(state.conversations);
+  const theirs = await sharing.load(before).catch(() => [...before.values()].filter((c) => c.sharedOwner));
   state.conversations.clear();
-  for (const r of convs) if (!r.deleted && r.data?.id && !r.data.temporary) state.conversations.set(r.data.id, r.data);
+  for (const r of convs) if (!r.deleted && r.data?.id && !r.data.temporary) { sharing.readFrom(r.data, r.version); state.conversations.set(r.data.id, r.data); }
+  for (const c of theirs) if (!state.conversations.has(c.id)) state.conversations.set(c.id, c);     // never in the place of one of mine
   state.projects.clear();
   for (const r of projects) if (!r.deleted && r.data?.id) state.projects.set(r.data.id, r.data);
 }
@@ -101,11 +109,16 @@ function drawDrawer() {
     // Local mode: no library (it reads documents on the server) and no mini-apps (the server's catalog).
     config.local ? null : nav(t("library"), "library", "#/library/documents", current.startsWith("#/library")),
     config.local ? null : nav(t("mini_apps"), "apps", "#/apps", current.startsWith("#/app") || current.startsWith("#/p/"))));
-  const convs = [...state.conversations.values()].filter((c) => !c.archived && c.messages?.length && !c.projectId)
+  const convs = [...state.conversations.values()].filter((c) => !c.archived && c.messages?.length && !c.projectId && !c.sharedOwner)
     .sort((a, b) => (b.pinned - a.pinned) || (b.updatedAt || 0) - (a.updatedAt || 0));
   const listEl = h("div", { class: "drawer-list" });
   const pinned = convs.filter((c) => c.pinned), rest = convs.filter((c) => !c.pinned);
   const row = (c) => navItem(c.title || "…", null, () => { openDrawer(false); go(`#/c/${encodeURIComponent(c.id)}`); }, current === `#/c/${encodeURIComponent(c.id)}`);
+  const { mentions } = sharing.shared;
+  if (mentions.length) listEl.append(h("div", { class: "drawer-section", text: t("mentions") }), ...mentions.map((m) =>
+    navItem(`${m.authorName || m.ownerName || ""} : ${m.excerpt || m.title}`, "chat", () => { openDrawer(false); go(`#/c/${encodeURIComponent(m.conversationId)}`); })));
+  const theirs = [...state.conversations.values()].filter((c) => c.sharedOwner && c.messages?.length).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  if (theirs.length) listEl.append(h("div", { class: "drawer-section", text: t("shared_with_me") }), ...theirs.slice(0, 50).map(row));
   if (pinned.length) listEl.append(h("div", { class: "drawer-section", text: t("pinned") }), ...pinned.map(row));
   listEl.append(h("div", { class: "drawer-section", text: t("conversations") }));
   if (rest.length) listEl.append(...rest.slice(0, 300).map(row));
@@ -135,7 +148,11 @@ function view(title, opts) {
 function showChat(conv, prompt = "") {
   clear(main);
   const actions = [];
-  if (state.conversations.has(conv.id)) {
+  if (!conv.sharedOwner && !config.local) actions.push(iconButton("share", t("share"), async () => {
+    await sharing.share("conversation", conv, conv.title || t("new_chat"));
+    if (state.conversations.get(conv.id) === conv && location.hash === `#/c/${encodeURIComponent(conv.id)}`) showChat(conv);
+  }));
+  if (!conv.sharedOwner) {
     actions.push(iconButton("more", t("rename"), async () => {
       const input = h("input", { class: "field", value: conv.title || "" });
       const choice = await dialog({ title: conv.title || t("rename"), body: h("div", { class: "form-field" }, h("label", { text: t("title_prompt") }), input), buttons: [
@@ -144,7 +161,7 @@ function showChat(conv, prompt = "") {
         { label: t("rename"), value: () => "rename" },
       ] });
       if (choice === "rename" && input.value.trim()) { conv.title = input.value.trim(); conv.updatedAt = Date.now(); save(conv); showChat(conv); }
-      if (choice === "delete" && await dialog({ title: t("delete_confirm"), body: h("p", { text: conv.title }),
+      if (choice === "delete" && await dialog({ title: t("delete_confirm"), body: h("p", { text: sharing.isShared(conv) ? t("delete_shared", { name: conv.title }) : conv.title }),
         buttons: [{ label: t("cancel"), kind: "secondary", result: false }, { label: t("delete"), kind: "danger", result: true }] })) {
         state.conversations.delete(conv.id);
         api.remove("conversation", conv.id).catch((e) => toast(e.message));
@@ -152,12 +169,16 @@ function showChat(conv, prompt = "") {
       }
     }));
   }
+  const kept = () => { for (const a of actions) a.hidden = !state.conversations.has(conv.id); };     // once it is saved
+  kept();
+  if (sharing.seen(conv.id)) drawDrawer();
   const bar = topBar(conv.title || config.name, { actions });
   const body = h("div", { style: { flex: "1", minHeight: "0" } });
   main.append(bar, body);
   chat.render(body, conv, {
-    projects: state.projects, prompt,
-    save: (c) => { save(c); bar.querySelector("h1").textContent = c.title || config.name; if (location.hash !== `#/c/${encodeURIComponent(c.id)}`) history.replaceState(null, "", `#/c/${encodeURIComponent(c.id)}`); },
+    projects: conv.sharedOwner ? sharing.shared.projects : state.projects, prompt, saved: () => state.conversations.has(conv.id),
+    refresh: async () => { const news = await sharing.refresh(conv, () => chat.busy(conv) || saving.get(conv.id)?.pending); if (news) { sharing.seen(conv.id); drawDrawer(); } return news; },
+    save: (c) => { save(c); kept(); bar.querySelector("h1").textContent = c.title || config.name; if (location.hash !== `#/c/${encodeURIComponent(c.id)}`) history.replaceState(null, "", `#/c/${encodeURIComponent(c.id)}`); },
     changed: () => drawDrawer(),
     openPage: (spec) => openPage(spec, conv.miniapp || null, ""),
     restart: (about) => discuss(about, ""),
@@ -188,6 +209,8 @@ const navCtx = {
   newChat: (projectId) => {
     const conv = chat.newConversation();
     conv.projectId = projectId || null;
+    const theirs = state.projects.has(projectId) ? null : sharing.shared.projects.get(projectId);
+    if (theirs) Object.assign(conv, { sharedOwner: theirs.sharedOwner, sharedOwnerName: theirs.sharedOwnerName });
     state.drafts.set(conv.id, { conv, prompt: "" });
     go(`#/new/${encodeURIComponent(conv.id)}`);
   },
@@ -264,7 +287,7 @@ function route() {
   if (!auth.isSignedIn()) { showSignIn(auth.sessionExpired() ? t("session_expired") : ""); return; }
   const hash = location.hash || "#/";
   const [, kind = "", arg = ""] = hash.match(/^#\/([a-z]*)\/?(.*)$/) || [];
-  const id = decodeURIComponent(arg);
+  const id = decodeURIComponent(arg.split("?")[0]);          // the links of mentions say more after "?"
   drawDrawer();
   if ((kind === "c" || kind === "chat") && state.conversations.has(id)) showChat(state.conversations.get(id));
   else if (kind === "new" && state.drafts.has(id)) { const d = state.drafts.get(id); showChat(d.conv, d.prompt); }
@@ -272,7 +295,7 @@ function route() {
   else if (kind === "app") showApp(id);
   else if (kind === "p") showPage(id);
   else if (kind === "projects") showView(t("projects"), (b) => views.projects(b, navCtx));
-  else if (kind === "project") showView(state.projects.get(id)?.name || t("projects"), (b) => views.project(b, navCtx, id), { back: true });
+  else if (kind === "project") showView((state.projects.get(id) || sharing.shared.projects.get(id))?.name || t("projects"), (b) => views.project(b, navCtx, id), { back: true });
   else if (kind === "library") showView(t("library"), (b) => views.library(b, navCtx, id || "documents"));
   else if (kind === "tasks") showView(t("tasks"), (b) => views.tasks(b, navCtx));
   else if (kind === "notes") showView(t("notes"), (b) => views.notes(b, navCtx));

@@ -9,6 +9,7 @@ import { authImage } from "./widgets.js";
 import { pick, textOf, passages, saveBlob } from "./files.js";
 import { prefs, setPref } from "./prefs.js";
 import * as push from "./push.js";
+import * as sharing from "./sharing.js";
 import { localSettings } from "./localviews.js";
 
 // Small pieces -----------------------------------------------------------------------------------------------------------
@@ -60,6 +61,11 @@ export async function projects(body, nav) {
   });
   tree(null, 0);
   for (const x of active) if (x.parentId && !nav.state.projects.has(x.parentId)) p.append(row(x.name, "", { onclick: () => nav.go(`#/project/${encodeURIComponent(x.id)}`) }));
+  if (sharing.shared.projects.size) {
+    p.append(section(t("shared_with_me")));
+    for (const x of sharing.shared.projects.values()) p.append(row(x.name || "…", t("shared_by", { name: x.sharedOwnerName }), {
+      onclick: () => nav.go(`#/project/${encodeURIComponent(x.id)}`), lead: h("span", { class: "dot", style: { background: x.color || "#9D6CFF" } }) }));
+  }
   if (archived.length) {
     p.append(h("details", { class: "archived" }, h("summary", { text: t("archived", { n: archived.length }) }),
       archived.map((x) => row(x.name, "", { onclick: () => nav.go(`#/project/${encodeURIComponent(x.id)}`) }))));
@@ -67,18 +73,21 @@ export async function projects(body, nav) {
 }
 
 export async function project(body, nav, id) {
-  const x = nav.state.projects.get(id);
+  const x = nav.state.projects.get(id) || sharing.shared.projects.get(id);
   const p = page(body);
   if (!x) { p.append(empty(t("unknown_project"))); return; }
   if (x.instructions) p.append(h("div", { class: "card" }, h("div", { class: "caption", text: t("instructions") }), h("div", { class: "pre", text: x.instructions })));
   p.append(h("div", { class: "row", style: { margin: "12px 0" } },
     h("button", { class: "btn", onclick: () => nav.newChat(x.id) }, t("new_chat")),
-    h("button", { class: "btn secondary", onclick: () => editProject(nav, x) }, t("edit"))));
-  const convs = [...nav.state.conversations.values()].filter((c) => c.projectId === x.id && c.messages?.length)
+    x.sharedOwner ? h("span", { class: "muted", text: t("shared_by", { name: x.sharedOwnerName }) }) : [
+      h("button", { class: "btn secondary", onclick: () => editProject(nav, x) }, t("edit")),
+      config.local ? null : h("button", { class: "btn secondary", onclick: () => sharing.share("project", x, x.name) }, t("share"))]));
+  const convs = [...nav.state.conversations.values()].filter((c) => c.projectId === x.id && (c.sharedOwner || "") === (x.sharedOwner || "") && c.messages?.length)
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   p.append(section(t("conversations")));
   p.append(h("div", { class: "card list" }, convs.length ? convs.map((c) => row(c.title || "…", ago(c.updatedAt || 0, config.lang),
     { onclick: () => nav.go(`#/c/${encodeURIComponent(c.id)}`) })) : empty(t("no_conversations"))));
+  if (x.sharedOwner) return;                       // its library and memory are its owner's
   const subs = [...nav.state.projects.values()].filter((s) => s.parentId === x.id && !s.archived);
   if (subs.length) {
     p.append(section(t("sub_projects")));
@@ -116,7 +125,7 @@ async function editProject(nav, x) {
   }
   if (choice === "delete" && await confirm(t("delete_project"), x.name)) {
     try {
-      for (const c of nav.state.conversations.values()) if (c.projectId === x.id) { c.projectId = null; nav.save(c); }
+      for (const c of nav.state.conversations.values()) if (c.projectId === x.id && !c.sharedOwner) { c.projectId = null; nav.save(c); }
       await api.remove("project", x.id);
       nav.state.projects.delete(x.id);
       nav.go("#/projects"); nav.refresh();

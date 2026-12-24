@@ -20,6 +20,10 @@ Apache-2.0. Part of [Airanis](https://github.com/airanis).
   (the browser's, or a usual place) are chosen in Settings.
 - **Projects**: their conversations, sub-projects, library; created and edited here (name, instructions, parent,
   colour, deep thinking, pinned, archived).
+- **Sharing**: a conversation (the share button) or a project with people or a group of the server; everyone reads and
+  writes in it, new messages show within seconds, and two people writing at once lose nothing. `@Name` notifies someone; a
+  message that starts with `@Name` is for that person, the assistant does not answer it. A shared conversation never uses
+  a personal memory (a project keeps its own, for its owner).
 - **Library**: documents read into memory (their passages indexed in the project's or the chat memory, so the
   assistant finds them), the creations of the tools, and the **vault** (encrypted files, opened with a code).
 - **Tasks** (by category, folded, a colour each, checklists), **notes** (saved while typing) and the **calendar**
@@ -146,3 +150,8 @@ Privacy: <https://airanis.org/legal.html#app-privacy>.
 
 Apache License 2.0, see `LICENSE` and `NOTICE`.
 Copyright 2026 Vincent (airanis.org).
+
+## End-to-end test
+
+`tools/e2e/run.py` plays three people in a real browser (Playwright) against the real store and a stand-in for the
+assistant (`tools/stand.py` of the [store](https://github.com/Airanis/store), checked out beside this repository).

@@ -172,6 +172,8 @@ pre.raw { white-space: pre-wrap; word-break: break-word; font-size: 13px; margin
 .chat { display: flex; flex-direction: column; height: 100%; }
 .messages { max-width: 820px; margin: 0 auto; padding: 16px 16px 24px; display: flex; flex-direction: column; gap: 14px; }
 .msg.user { align-self: flex-end; max-width: 85%; background: var(--user); border-radius: 18px 18px 4px 18px; padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.user.other { align-self: flex-start; background: var(--surface2); border-radius: 18px 18px 18px 4px; }
+.msg-author { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
 .msg.assistant { align-self: stretch; }
 .msg.assistant .widgets { margin-top: 10px; }
 .msg.failed { color: var(--danger); }

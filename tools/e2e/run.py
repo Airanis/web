@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""End-to-end test of Airanis Web in a real browser: three people, the real store, a stand-in for the assistant.
+
+  tools/e2e/run.py [--store ../store] [--chrome path/to/chrome] [--out captures/]
+
+Noémie talks with the assistant and shares the conversation with Bastien; they write at the same time and lose nothing;
+"@Noémie" suggests, notifies and is not answered by the assistant; a project shared with a group, where Capucine starts
+a conversation. Checked too: no personal memory in a shared conversation, no error in the browser's console.
+Needs: pip install playwright (its Chromium, or --chrome), and the store's checkout with its requirements.
+"""
+import argparse, base64, json, pathlib, subprocess, sys, time, urllib.request
+from playwright.sync_api import expect, sync_playwright
+
+HERE = pathlib.Path(__file__).resolve().parent.parent.parent
+a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+a.add_argument("--store", default=str(HERE.parent / "store"))
+a.add_argument("--chrome", default=None)
+a.add_argument("--out", default="e2e-out")
+a.add_argument("--port", type=int, default=18931)
+o = a.parse_args()
+out = pathlib.Path(o.out)
+out.mkdir(parents=True, exist_ok=True)
+site = f"http://127.0.0.1:{o.port}"
+
+
+def b64(x): return base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip("=")
+def token(user, name): return f"{b64({'alg': 'none'})}.{b64({'sub': user, 'preferred_username': user, 'name': name, 'exp': int(time.time()) + 9000})}.x"
+def asked(): return json.load(urllib.request.urlopen(f"{site}/stand/asked"))["asked"]
+
+
+def scenario(browser, errors, people):
+    def person(user, name, phone=False):
+        c = browser.new_context(service_workers="block", viewport={"width": 420 if phone else 1100, "height": 800})
+        session = json.dumps({"id_token": token(user, name), "refresh_token": "r", "issuer": "stand"})
+        c.add_init_script(f"localStorage.setItem('airanis.session',{json.dumps(session)})")
+        g = c.new_page()
+        g.set_default_timeout(8000)
+        g.on("pageerror", lambda e: errors.append(f"{user}: {e}"))
+        g.on("console", lambda m: errors.append(f"{user}: {m.text}") if m.type == "error" else None)
+        g.goto(site + "/")
+        expect(g.locator(".composer textarea")).to_be_visible()
+        g.wait_for_timeout(400)
+        people[user] = g
+        return g
+
+    def shot(g, name): g.screenshot(path=str(out / f"{name}.png"))
+    def say(g, text): f = g.locator(".composer textarea"); f.fill(text); f.press("Enter")
+    def shows(g, text, seconds=20): expect(g.locator(".messages")).to_contain_text(text, timeout=seconds * 1000)
+    def mentioned(g): return g.locator(".drawer-section", has_text="You were mentioned")
+
+    noemie, bastien, capucine = person("noemie", "Noémie"), person("bastien", "Bastien"), person("capucine", "Capucine", phone=True)
+
+    say(noemie, "Plan our weekend"); shows(noemie, "Answer 1")
+    assert asked()[0]["memories"] == ["chat"], "alone: the personal memory"
+    noemie.locator('button[title="Share"]').click()
+    noemie.get_by_label("Bastien").check()
+    noemie.wait_for_timeout(400); shot(noemie, "1-share")
+    noemie.get_by_role("button", name="OK").click()
+
+    bastien.reload()
+    bastien.locator(".nav-item", has_text="Plan our weekend").first.click()
+    expect(bastien.locator(".msg.user.other")).to_contain_text("Noémie")
+    bastien.wait_for_timeout(300)
+    assert bastien.locator('button[title="Share"]').count() == 0, "only the owner shares"
+    field = bastien.locator(".composer textarea")
+    field.click(); field.press_sequentially("@N")
+    chip = bastien.locator(".chip", has_text="@Noémie")
+    expect(chip).to_be_visible(); shot(bastien, "2-suggestion"); chip.click()
+    field.press_sequentially("train or car?"); field.press("Enter")
+    # At the same time, before Noémie has seen it.
+    say(noemie, "And the budget?")
+    for g in (noemie, bastien):
+        for text in ("train or car?", "And the budget?", "Answer 2"): shows(g, text)
+    assert len(asked()) == 2, "a message for Noémie is not for the assistant"
+    assert asked()[1]["memories"] == [], "shared: no personal memory"
+    shot(noemie, "3-both-owner"); shot(bastien, "3-both-member")
+    say(bastien, "I prefer the train"); shows(noemie, "Answer 3")
+    assert asked()[2]["messages"][-1]["content"] == "[Bastien] I prefer the train" and asked()[2]["memories"] == []
+
+    noemie.goto(site + "/#/projects")
+    say(bastien, "@Noémie see you there"); bastien.wait_for_timeout(800)
+    noemie.reload(); expect(mentioned(noemie)).to_be_visible(); shot(noemie, "4-mention")
+    noemie.locator(".nav-item", has_text="see you there").click()
+    expect(mentioned(noemie)).to_have_count(0)
+    noemie.wait_for_timeout(400); noemie.reload(); noemie.wait_for_timeout(700)
+    expect(mentioned(noemie)).to_have_count(0)
+
+    noemie.goto(site + "/#/projects")
+    noemie.get_by_role("button", name="New project").click()
+    noemie.locator("dialog input.field, .dialog input.field").first.fill("Trip")
+    noemie.get_by_role("button", name="Save").click()
+    noemie.locator(".btn", has_text="Share").click()
+    noemie.get_by_label("The Team").check(); noemie.wait_for_timeout(400)
+    noemie.get_by_role("button", name="OK").click()
+    capucine.goto(site + "/#/projects"); capucine.reload()
+    capucine.locator(".item", has_text="Trip").click()
+    capucine.locator(".btn", has_text="New chat").click(); capucine.wait_for_timeout(300)
+    say(capucine, "Which town?"); shows(capucine, "Answer 4"); shot(capucine, "5-project-member")
+    noemie.reload(); expect(noemie.locator("body")).to_contain_text("Which town?")
+    assert asked()[3]["memories"] == [], "someone else's project: no memory"
+
+
+stand = subprocess.Popen([sys.executable, "-B", str(pathlib.Path(o.store) / "tools/stand.py"), "--port", str(o.port), "--web", str(HERE)])
+errors, people, failed = [], {}, None
+try:
+    for _ in range(100):
+        try: urllib.request.urlopen(site + "/stand/asked"); break
+        except OSError: time.sleep(.1)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=o.chrome)
+        try: scenario(browser, errors, people)
+        except Exception as e:
+            failed = e
+            for name, g in people.items(): g.screenshot(path=str(out / f"failed-{name}.png"))
+        browser.close()
+finally:
+    stand.terminate(); stand.wait()
+if failed or errors:
+    print("FAILED", failed or "", *errors, sep="\n"); sys.exit(1)
+print("OK: sharing and mentions, 3 people. Captures in", out)
