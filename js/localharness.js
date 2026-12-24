@@ -29,11 +29,20 @@ export const setKey = (v) => db.setSecret("api.key", v.trim());
 export const isClaude = (url) => /^https:\/\/([^/]+\.)?anthropic\.com(\/|$)/.test(String(url).trim());
 
 /** "" when the API can be called, else what is missing (a text key of config.js). */
+/** An http address of the home network: a private IP, a name without a dot, or a local one (.local, .lan, .home). */
+export function atHome(url) {
+  let u; try { u = new URL(url); } catch { return false; }
+  return u.protocol === "http:" && (/^(10|127|192\.168|169\.254|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.[\d.]+$/.test(u.hostname)
+    || /^[a-z0-9-]*[a-z][a-z0-9-]*(\.(local|lan|home|internal|home\.arpa))?$/i.test(u.hostname));
+}
+
 export async function missing() {
   const s = await settings();
   if (!s.url) return "local_no_api";
   // A page served over https cannot call http, except this computer itself.
-  if (!/^https:\/\//.test(s.url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(s.url)) return "local_https_only";
+  // The desktop app can, at home only: elsewhere the key and the messages would travel in clear.
+  if (!/^https:\/\//.test(s.url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(s.url) && !(config.desktop && atHome(s.url)))
+    return config.desktop ? "local_https_or_home" : "local_https_only";
   if (isClaude(s.url) && !s.hasKey) return "local_key_needed";
   return "";
 }

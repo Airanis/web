@@ -1,0 +1,36 @@
+{
+  "name": "airanis-desktop",
+  "productName": "Airanis",
+  "version": "0.1.0",
+  "description": "Airanis on the computer: a window of its own, with your server or without one",
+  "homepage": "https://airanis.org",
+  "author": "Vincent <vincent@airanis.org>",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "desktopName": "airanis.desktop",
+  "scripts": { "start": "electron .", "pack": "electron-builder --dir", "dist": "electron-builder --publish never" },
+  "devDependencies": { "electron": "45.8.2", "electron-builder": "26.18.0" },
+  "build": {
+    "appId": "org.airanis.desktop",
+    "productName": "Airanis",
+    "artifactName": "airanis-desktop-${version}-${arch}.${ext}",
+    "files": ["main.js", "preload.cjs", "texts.js", "start/**", "site/**", "icon.png"],
+    "directories": { "output": "dist" },
+    "npmRebuild": false,
+    "electronLanguages": ["en-US", "fr"],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    },
+    "linux": { "target": ["deb", "tar.gz"], "icon": "icon.png", "category": "Utility", "executableName": "airanis", "syncDesktopName": true },
+    "deb": { "packageName": "airanis" },
+    "win": { "target": ["nsis"], "icon": "icon.png" },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "deleteAppDataOnUninstall": false }
+  }
+}

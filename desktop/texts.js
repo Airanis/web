@@ -1,0 +1,33 @@
+// The texts of the desktop app itself (menus, first window); those of the chat are the web app's.
+export const TEXTS = {
+  en: {
+    file: "File", edit: "Edit", view: "View", help: "Help",
+    new_chat: "New chat", connection: "Connection…", keep: "Keep running when the window is closed", start: "Start with the computer",
+    shortcut: "Shortcut {keys}: show or hide", shortcut_taken: "The shortcut {keys} is not available on this computer.", quit: "Quit", open: "Open Airanis",
+    guide: "Guide", versions: "Versions", problem: "Report a problem",
+    undo: "Undo", redo: "Redo", cut: "Cut", copy: "Copy", paste: "Paste", select_all: "Select all",
+    reload: "Reload", zoom_in: "Zoom in", zoom_out: "Zoom out", zoom_reset: "Normal size", fullscreen: "Full screen",
+    unreachable: "The server does not answer", retry: "Try again",
+    title: "How will you use Airanis?",
+    local: "Without a server", local_hint: "Chats, notes and tasks stay on this computer. Answers come from a third-party API with your own key, or from an Ollama on this computer or at home.",
+    server: "With my server", server_hint: "The address you open in the browser to use Airanis.", address: "chat.example.org", go: "Continue",
+    checking: "Checking…", bad_address: "This is not a web address.", needs_https: "The address must start with https:// (http:// is only for this computer).",
+    no_answer: "Nothing answers at this address.", not_airanis: "This address answers, but it is not the Airanis web app.",
+    change: "You can change this later: File › Connection…",
+  },
+  fr: {
+    file: "Fichier", edit: "Édition", view: "Affichage", help: "Aide",
+    new_chat: "Nouveau chat", connection: "Connexion…", keep: "Rester ouvert quand la fenêtre est fermée", start: "Démarrer avec l'ordinateur",
+    shortcut: "Raccourci {keys} : afficher ou cacher", shortcut_taken: "Le raccourci {keys} n'est pas disponible sur cet ordinateur.", quit: "Quitter", open: "Ouvrir Airanis",
+    guide: "Guide", versions: "Versions", problem: "Signaler un problème",
+    undo: "Annuler", redo: "Rétablir", cut: "Couper", copy: "Copier", paste: "Coller", select_all: "Tout sélectionner",
+    reload: "Recharger", zoom_in: "Agrandir", zoom_out: "Réduire", zoom_reset: "Taille normale", fullscreen: "Plein écran",
+    unreachable: "Le serveur ne répond pas", retry: "Réessayer",
+    title: "Comment utiliser Airanis ?",
+    local: "Sans serveur", local_hint: "Les discussions, les notes et les tâches restent sur cet ordinateur. Les réponses viennent d'une API tierce avec votre propre clé, ou d'un Ollama sur cet ordinateur ou chez vous.",
+    server: "Avec mon serveur", server_hint: "L'adresse que vous ouvrez dans le navigateur pour utiliser Airanis.", address: "chat.example.org", go: "Continuer",
+    checking: "Vérification…", bad_address: "Ce n'est pas une adresse web.", needs_https: "L'adresse doit commencer par https:// (http:// est réservé à cet ordinateur).",
+    no_answer: "Rien ne répond à cette adresse.", not_airanis: "Cette adresse répond, mais ce n'est pas l'app web Airanis.",
+    change: "Vous pourrez changer plus tard : Fichier › Connexion…",
+  },
+};

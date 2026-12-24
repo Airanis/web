@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Airanis</title>
+  <link rel="stylesheet" href="start.css">
+</head>
+<body>
+  <main>
+    <h1 data-text="title"></h1>
+    <button id="local" class="card"><strong data-text="local"></strong><span data-text="local_hint"></span></button>
+    <form id="server" class="card">
+      <strong data-text="server"></strong>
+      <label for="address" data-text="server_hint"></label>
+      <div class="line"><input id="address" autocomplete="off" spellcheck="false"><button type="submit" data-text="go"></button></div>
+      <p id="state" role="status"></p>
+    </form>
+    <p class="note" data-text="change"></p>
+  </main>
+  <script type="module" src="start.js"></script>
+</body>
+</html>

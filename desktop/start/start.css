@@ -1,0 +1,15 @@
+:root { color-scheme: dark light; --bg: #121214; --surface: #1e1e21; --line: #34343a; --fg: #f4f4f5; --muted: #a1a1aa; --accent: #8b5cf6; --danger: #ff5a64; }
+@media (prefers-color-scheme: light) { :root { --bg: #fff; --surface: #f4f4f6; --line: #dadae0; --fg: #18181b; --muted: #5f5f69; --accent: #7c3aed; --danger: #c8283a; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, sans-serif; }
+main { padding: 28px; display: grid; gap: 16px; }
+h1 { font-size: 22px; margin: 0; }
+.card { display: grid; gap: 8px; text-align: start; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: inherit; font: inherit; }
+button.card { cursor: pointer; }
+.card:hover, .card:focus-visible, .card:focus-within { border-color: var(--accent); outline: none; }
+.card span, .card label, .note { color: var(--muted); font-size: 14px; }
+.line { display: flex; gap: 8px; }
+input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: inherit; font: inherit; }
+.line button { padding: 10px 16px; border: 0; border-radius: 10px; background: var(--fg); color: var(--bg); font: inherit; cursor: pointer; }
+p { margin: 0; }
+#state { color: var(--danger); min-height: 1.45em; font-size: 14px; }

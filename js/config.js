@@ -238,7 +238,31 @@ const TEXTS = {
   },
 };
 
+// The desktop app (config.desktop, see desktop/): not in a browser, and able to call a model of the home network.
+const DESKTOP = {
+  en: {
+    local_first_data: "Your conversations, memory and key stay on this computer. There is no copy elsewhere.",
+    local_https_or_home: "The API's address must start with https://. http:// is accepted for this computer and the home network only.",
+    local_api_hint: "The model answering you. Your conversations, tasks, notes and memory stay on this computer; only the request leaves, anonymized.",
+    local_key_hint: "Kept encrypted on this computer.",
+    local_anonymize_hint: "E-mails, phone numbers, IBANs, cards, identity numbers, addresses, IPs, positions and links are replaced by tokens before leaving, and put back in the answer. Names and places are not recognized here (the Android app can).",
+    local_pq_hint: "The connection uses post-quantum encryption with the servers that offer it, without requiring it (the Android app does).",
+    local_web_hint: "The app asks the sites itself. What the model searches leaves as it wrote it: anonymized, hidden data stays hidden.",
+    local_memory_clear_confirm: "Everything learned about you on this computer will be erased.", local_outgoing: "What left this computer",
+  },
+  fr: {
+    local_first_data: "Tes conversations, ta mémoire et ta clé restent sur cet ordinateur. Il n'y a pas de copie ailleurs.",
+    local_https_or_home: "L'adresse de l'API doit commencer par https://. http:// n'est accepté que pour cet ordinateur et le réseau de la maison.",
+    local_api_hint: "Le modèle qui te répond. Tes discussions, tâches, notes et ta mémoire restent sur cet ordinateur ; seule la requête sort, anonymisée.",
+    local_key_hint: "Gardée chiffrée sur cet ordinateur.",
+    local_anonymize_hint: "E-mails, téléphones, IBAN, cartes, numéros d'identité, adresses, IP, positions et liens sont remplacés par des jetons avant de sortir, et remis dans la réponse. Les noms et les lieux ne sont pas reconnus ici (l'app Android le peut).",
+    local_pq_hint: "La connexion utilise un chiffrement post-quantique avec les serveurs qui le proposent, sans l'exiger (l'app Android l'exige).",
+    local_web_hint: "L'app interroge elle-même les sites. Ce que le modèle cherche sort tel qu'il l'a écrit : anonymisé, les données masquées le restent.",
+    local_memory_clear_confirm: "Tout ce qui a été appris sur toi sur cet ordinateur sera effacé.", local_outgoing: "Ce qui est sorti de cet ordinateur",
+  },
+};
+
 export function t(key, vars = {}) {
-  const s = (TEXTS[config.lang] || TEXTS.en)[key] ?? TEXTS.en[key] ?? key;
+  const s = (config.desktop && (DESKTOP[config.lang] || DESKTOP.en)[key]) || ((TEXTS[config.lang] || TEXTS.en)[key] ?? TEXTS.en[key] ?? key);
   return s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
 }

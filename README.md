@@ -67,6 +67,28 @@ the files. `tools/build-pages.sh <folder> [domain]` makes that site from the las
 Content-Security-Policy in the page); `tools/publish-pages.sh <domain>` puts it on the `gh-pages` branch, for GitHub
 Pages. Give it an origin of its own (a subdomain): the browser keeps keys and conversations per origin.
 
+## On the computer
+
+`desktop/` makes an app of it for Linux and Windows (Electron), published on the [releases page](https://github.com/Airanis/web/releases)
+(tags `desktop-v…`, built by GitHub). The first window asks how to use it:
+
+- **with your server**: a window on the server's own web app, always at its version, signed in as in a browser;
+- **without a server**: the web app's files, inside the app, in local mode. It calls any API, even one that does not answer
+  CORS, and an `http://` address of the home network: an Ollama needs no `OLLAMA_ORIGINS`.
+
+It has its icon near the clock, stays there when the window is closed, comes back with Ctrl+Alt+Space, and can start with
+the computer; the File menu turns each of these off. The pages cannot reach the computer (sandboxed, no Node.js, no
+preload); links open in the browser. It asks for nothing by itself: no telemetry, no spelling dictionaries, no search for new
+versions (Help › Versions opens the page). Notifications of the server (Web Push) do not reach it. The files are not signed: Windows
+shows a warning at the installation.
+
+```bash
+cd desktop && npm ci && bash prepare.sh   # DRAFT=1: with the changes not committed yet
+npx install-electron && npm start         # try it
+npm run dist                              # the packages, in dist/
+node test/run.mjs out dist/linux-unpacked/airanis    # end-to-end test (needs a display, or xvfb-run)
+```
+
 ## Install
 
 1. Serve these files (any static server). Put the gateway under the same origin, e.g. `/airanis/` (no CORS needed).
