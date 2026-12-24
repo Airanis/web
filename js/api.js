@@ -171,6 +171,7 @@ const parsed = (r) => ({ ...r, data: typeof r.data === "string" ? JSON.parse(r.d
 const conversationPath = (owner, id) => owner ? `${config.storePath}/shared/${enc(owner)}/conversation/${enc(id)}` : `${config.storePath}/entities/conversation/${enc(id)}`;
 
 /** Who I am for the gateway: {id, name, profile…}. */
+export async function releases() { return json("/app/releases"); }     // administrators: services that have a new version
 export async function me() { return json("/auth/me"); }
 
 /** Writes a conversation, mine ([owner] empty) or shared with me; [base]: the copy it comes from. */

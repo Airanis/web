@@ -524,6 +524,15 @@ async function general(holder, nav) {
     row(who?.name || "", [who?.username, who?.profile === "admin" ? t("admin") : who?.profile === "child" ? t("child") : ""].filter(Boolean).join(" · "),
       { lead: icon("account") }),
     row(t("sign_out"), "", { lead: icon("logout"), onclick: async () => { await push.disable().catch(() => {}); await auth.signOut(); location.hash = ""; } })));
+  // New versions of the server's services, when its administrator turned that on (gateway.toml, check_releases).
+  if (who?.profile === "admin") {
+    const news = h("div");
+    holder.append(news);
+    api.releases().then((r) => {
+      if (r.services?.length) news.append(section(t("new_versions")), h("div", { class: "card list" }, r.services.map((s) =>
+        row(s.name, t("new_version_of", { latest: s.latest, installed: s.installed }), { onclick: () => window.open(s.url, "_blank", "noopener,noreferrer") }))));
+    }).catch(() => {});                       // an older gateway does not know
+  }
   holder.append(h("p", { class: "caption", style: { textAlign: "center", marginTop: "24px" }, text: `${config.name} · Airanis Web` }));
   void nav;
 }
