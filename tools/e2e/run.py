@@ -24,7 +24,7 @@ site = f"http://127.0.0.1:{o.port}"
 
 
 def b64(x): return base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip("=")
-def token(user, name): return f"{b64({'alg': 'none'})}.{b64({'sub': user, 'preferred_username': user, 'name': name, 'exp': int(time.time()) + 9000})}.x"
+def token(user, name): return f"{b64({'alg': 'none'})}.{b64({'sub': user, 'groups': ['admins'] if user == 'olga' else [], 'preferred_username': user, 'name': name, 'exp': int(time.time()) + 9000})}.x"
 def asked(): return json.load(urllib.request.urlopen(f"{site}/stand/asked"))["asked"]
 
 
@@ -134,6 +134,25 @@ def scenario(browser, errors, people):
     capucine.reload(); capucine.locator('button[title="Menu"]').click() if capucine.locator('button[title="Menu"]').is_visible() else None
     expect(mentioned(capucine)).to_have_count(1)
 
+    # An administrator makes a group and puts people in it: they share with it at once.
+    urllib.request.urlopen(urllib.request.Request(f"{site}/api/store/entities/device/d1", method="PUT", headers={"Authorization": "Bearer " + token("bastien", "Bastien")},
+                                                  data=json.dumps({"id": "d1", "name": "Bastien's tablet", "seenAt": int(time.time() * 1000)}).encode()))
+    olga = person("olga", "Olga")
+    olga.goto(site + "/#/settings/people")
+    page = olga.locator(".page")
+    expect(page).not_to_contain_text("never signed in")
+    expect(page).to_contain_text("Bastien's tablet"); expect(page).to_contain_text("The Team")
+    olga.locator(".item", has_text="New group").click()
+    olga.locator(".dialog input").fill("Hikers"); olga.get_by_role("button", name="Save").click()
+    olga.locator(".item", has_text="Nobody yet").click()
+    for name in ("Noémie", "Bastien"): olga.locator(".dialog").get_by_label(name).check()
+    olga.wait_for_timeout(300); shot(olga, "8-group"); olga.get_by_role("button", name="OK").click()
+    expect(olga.locator(".item", has_text="Hikers").first).to_contain_text("Noémie, Bastien"); shot(olga, "9-people")
+    new_chat(noemie, site); noemie.locator(".composer textarea").press_sequentially("@hik")
+    expect(noemie.locator(".chip", has_text="@Hikers")).to_be_visible()
+    noemie.goto(site + "/#/settings/general"); expect(noemie.locator(".chip", has_text="Mini-apps")).to_be_visible()
+    assert noemie.locator(".chip", has_text="People").count() == 0, "administrators only"
+
 
 stand = subprocess.Popen([sys.executable, "-B", str(pathlib.Path(o.store) / "tools/stand.py"), "--port", str(o.port), "--web", str(HERE)])
 errors, people, failed = [], {}, None
@@ -152,4 +171,4 @@ finally:
     stand.terminate(); stand.wait()
 if failed or errors:
     print("FAILED", failed or "", *errors, sep="\n"); sys.exit(1)
-print("OK: sharing and mentions, 3 people. Captures in", out)
+print("OK: sharing, mentions, groups, 4 people. Captures in", out)

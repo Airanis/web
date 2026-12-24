@@ -188,6 +188,15 @@ export async function sharesMine() { return (await json(`${config.storePath}/sha
 export async function setShare(kind, id, member, on) {
   return json(`${config.storePath}/shares/${enc(kind)}/${enc(id)}/${enc(member)}`, { method: on ? "PUT" : "DELETE" });
 }
+/** Administrators: everyone with their profile, devices and groups, and the groups: {people, groups}. */
+export async function people() { return json(`${config.storePath}/admin/people`); }
+export async function makeGroup(label) { return json(`${config.storePath}/admin/groups`, { method: "POST", body: { label } }); }
+export async function renameGroup(name, label) { return json(`${config.storePath}/admin/groups/${enc(name)}`, { method: "PUT", body: { label } }); }
+export async function deleteGroup(name) { return json(`${config.storePath}/admin/groups/${enc(name)}`, { method: "DELETE" }); }
+export async function setMember(group, person, on) {
+  return json(`${config.storePath}/admin/groups/${enc(group)}/members/${enc(person)}`, { method: on ? "PUT" : "DELETE" });
+}
+
 /** The people and groups I may write to, and so share with: {contacts, groups}. */
 export async function contacts() { return json(`${config.storePath}/messages/contacts`); }
 export async function mentions() { return (await json(`${config.storePath}/mentions`)).mentions || []; }

@@ -472,13 +472,15 @@ async function editEvent(ev) {
 
 export async function settings(body, nav, tab = "general") {
   const p = page(body);
-  const tabs = config.local ? [["general", t("general")]] : [["general", t("general")], ["miniapps", t("mini_apps")], ["usage", t("usage")]];
+  const tabs = config.local ? [["general", t("general")]] : [["general", t("general")], ["miniapps", t("mini_apps")],
+    ...(auth.profile()?.profile === "admin" ? [["people", t("people")]] : []), ["usage", t("usage")]];
   p.append(h("div", { class: "chips", style: { marginBottom: "12px" } }, tabs.map(([k, label]) =>
     h("button", { class: `chip ${k === tab ? "on" : ""}`, text: label, onclick: () => nav.go(`#/settings/${k}`) }))));
   const holder = h("div");
   p.append(holder);
   if (tab === "usage") usage(holder);
   else if (tab === "miniapps") miniAppSettings(holder, nav);
+  else if (tab === "people") people(holder);
   else general(holder, nav);
 }
 
@@ -548,6 +550,64 @@ async function miniAppSettings(holder, nav) {
     if (v) hidden.delete(a.id); else hidden.add(a.id);
     setPref("hiddenApps", [...hidden]);
   }))));
+}
+
+// People and groups (administrators) -----------------------------------------------------------------------------------------
+
+async function people(holder) {
+  if (auth.profile()?.profile !== "admin") { holder.append(empty(t("unavailable"))); return; }
+  holder.append(spinner());
+  let data;
+  const label = (p) => ({ admin: t("admin"), child: t("child"), user: t("person"), "": p.lastSeen ? t("person") : t("people_never") })[p.profile] ?? p.profile;
+  const nameOf = (id) => data.people.find((p) => p.id === id)?.name || id.split(":").pop();
+
+  async function load() {
+    try { data = await api.people(); } catch (e) { clear(holder).append(failedCard(e)); return; }
+    draw();
+  }
+  /** Makes the change, then shows what the server has; what was refused is said. */
+  async function run(change) {
+    try { await change(); } catch (e) { toast(e.message); }
+    await load();
+  }
+
+  function draw() {
+    clear(holder).append(section(t("groups")), h("p", { class: "caption", text: t("groups_hint") }),
+      h("div", { class: "card list" }, data.groups.map((g) => row(g.label, g.members.map(nameOf).join(", ") || t("group_empty"), { onclick: () => edit(g) })),
+        row(t("group_new"), "", { lead: icon("plus"), onclick: () => ask(t("group_new"), "", (v) => run(() => api.makeGroup(v))) })),
+      section(t("people")), h("p", { class: "caption", text: t("people_hint") }),
+      h("div", { class: "card list" }, data.people.map((p) => row(p.name, [label(p), ...p.groups.map((n) => data.groups.find((g) => g.name === n)?.label || n)].join(" · ")
+        + (p.devices.length ? ` — ${p.devices.map((d) => d.name).join(", ")}` : ""), { onclick: () => person(p) }))));
+  }
+
+  const switches = (items) => h("div", {}, items.map(([text, on, change]) => checkbox(text, on, (v) => run(() => change(v)))));
+  const done = { label: t("ok"), result: true };
+
+  function person(p) {
+    dialog({ title: p.name, buttons: [done], body: h("div", {},
+      h("p", { class: "muted", text: [label(p), p.lastSeen ? ago(p.lastSeen, config.lang) : ""].filter(Boolean).join(" · ") }),
+      section(t("devices")), p.devices.length ? p.devices.map((d) => h("div", { text: `${d.name}${d.seenAt ? ` · ${ago(d.seenAt, config.lang)}` : ""}` })) : h("p", { class: "muted", text: t("no_device") }),
+      data.groups.length ? section(t("groups")) : null,
+      switches(data.groups.map((g) => [g.label, g.members.includes(p.id), (v) => api.setMember(g.name, p.id, v)]))) });
+  }
+
+  async function edit(g) {
+    const ids = [...new Set([...data.people.map((p) => p.id), ...g.members])];
+    const choice = await dialog({ title: g.label, body: h("div", {}, h("p", { class: "caption", text: t("group_explain") }),
+      switches(ids.map((id) => [nameOf(id), g.members.includes(id), (v) => api.setMember(g.name, id, v)]))), buttons: [
+      g.fromFile ? null : { label: t("delete"), kind: "danger", result: "delete" }, { label: t("rename"), kind: "secondary", result: "rename" }, done].filter(Boolean) });
+    if (choice === "rename") ask(t("rename"), g.label, (v) => run(() => api.renameGroup(g.name, v)));
+    if (choice === "delete" && await dialog({ title: g.label, body: h("p", { text: t("group_delete_confirm") }), buttons: [
+      { label: t("cancel"), kind: "secondary", result: false }, { label: t("delete"), kind: "danger", result: true }] })) run(() => api.deleteGroup(g.name));
+  }
+
+  async function ask(title, value, use) {
+    const input = h("input", { class: "field", value, maxlength: 60, "aria-label": t("name") });
+    if (await dialog({ title, body: input, buttons: [{ label: t("cancel"), kind: "secondary", result: null }, { label: t("save"), result: true }] })
+      && input.value.trim() && input.value.trim() !== value) use(input.value.trim());
+  }
+
+  load();
 }
 
 // Usage ------------------------------------------------------------------------------------------------------------------------
