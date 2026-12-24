@@ -217,6 +217,7 @@ async function openPage(spec, parentChat, appId) {
 const navCtx = {
   state, go, save, refresh: () => drawDrawer(),
   apps: (all = false) => loadApps(false, all),
+  reload: async () => { await loadConversations(); drawDrawer(); },
   newChat: (projectId) => {
     const conv = chat.newConversation();
     conv.projectId = projectId || null;

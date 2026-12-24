@@ -44,6 +44,9 @@ Apache-2.0. Part of [Airanis](https://github.com/airanis).
   `local` blocks are drawn by the browser (metronome, tuner, recorder). Web mini-apps (`config.url`) open in a frame;
   a gateway path goes with the person's sign-in (the service worker adds the token to that folder's requests from the
   frame only). Native mini-apps of the Android app are left out. Mini-apps can be hidden in Settings.
+- **Import** (Settings, local mode too): the zip ChatGPT or Claude gives with one's data, read in the browser (`js/import.js`).
+- **Connections** (Settings, when the harness has `[connections]` on): MCP servers a person adds for themselves, with a key
+  or a sign-in on the service's own page.
 - **Notifications** (Web Push): reminders, finished work, messages and mentions, from the store (`[push]` with a VAPID
   key); a touch opens the conversation.
 - **Settings › Usage**: the harness's usage log (summary, each tool, mini-apps, accounts for administrators).

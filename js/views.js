@@ -11,6 +11,7 @@ import { prefs, setPref } from "./prefs.js";
 import * as push from "./push.js";
 import * as sharing from "./sharing.js";
 import { localSettings } from "./localviews.js";
+import { importCard, connectionsCard } from "./connections.js";
 
 // Small pieces -----------------------------------------------------------------------------------------------------------
 
@@ -485,7 +486,7 @@ export async function settings(body, nav, tab = "general") {
 }
 
 async function general(holder, nav) {
-  if (config.local) { localSettings(holder); return; }
+  if (config.local) { await localSettings(holder); importCard(holder, nav); return; }
   const mine = prefs();
   const who = auth.profile();
   // The model
@@ -521,6 +522,8 @@ async function general(holder, nav) {
   };
   holder.append(section(t("notifications")), box);
   drawPush();
+  if (who?.profile !== "child") connectionsCard(holder);
+  importCard(holder, nav);
   // Account
   holder.append(section(t("account")), h("div", { class: "card list" },
     row(who?.name || "", [who?.username, who?.profile === "admin" ? t("admin") : who?.profile === "child" ? t("child") : ""].filter(Boolean).join(" · "),

@@ -234,6 +234,13 @@ export async function removeAttachment(id) {
 
 export async function models() { return config.local ? localHarness.models() : json(`${config.harnessPath}/models`); }
 
+/** The person's own MCP servers (harness connections.py): {items: [{id, label, url, state, error, tools}], sign_in}. */
+export async function connections() { return json(`${config.harnessPath}/connections`); }
+/** Adds one; {authorize}: the page where the person signs in to it. */
+export async function addConnection(body) { return json(`${config.harnessPath}/connections`, { method: "POST", body }); }
+export async function connectAgain(id) { return json(`${config.harnessPath}/connections/${enc(id)}/connect`, { method: "POST", body: {} }); }
+export async function removeConnection(id) { return json(`${config.harnessPath}/connections/${enc(id)}`, { method: "DELETE" }); }
+
 /** Tool groups: {id: {label, description, category, tools: [{name, description}]}}. */
 export async function tools() { return json(`${config.harnessPath}/tools`); }
 
