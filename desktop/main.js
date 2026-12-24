@@ -6,6 +6,7 @@
 
 import { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, net, protocol, screen, session, shell } from "electron";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { TEXTS } from "./texts.js";
 
@@ -38,6 +39,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: t
 
 async function serve(request) {
   const u = new URL(request.url);
+  if (u.hostname === "airanis" && u.pathname.startsWith("/.desktop/")) return signIns(u);
   const folder = FOLDERS[u.hostname];
   const target = folder && path.join(folder, decodeURIComponent(u.pathname) === "/" ? "index.html" : decodeURIComponent(u.pathname));
   if (!target?.startsWith(folder + path.sep)) return new Response("", { status: 404 });
@@ -46,6 +48,44 @@ async function serve(request) {
     if (u.hostname === "start") headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'";
     return new Response(await fs.promises.readFile(target), { headers });
   } catch { return new Response("", { status: 404 }); }
+}
+
+// Signing in to an outside service (web js/mcp.js): its page opens in the browser, which comes back to this computer.
+//   app://airanis/.desktop/listen            opens the door and says where: {redirect}
+//   app://airanis/.desktop/answer?state=…    waits for what the browser brings for that sign-in: {state, code, error, iss}
+const DOOR = 47813, DOOR_MINUTES = 10;          // always the same when it is free: some services want the address declared
+const answers = new Map();                      // state -> what gives the answer to the page
+let door = null, doorTimer = 0;
+
+function closeDoor() { door?.close(); door?.closeAllConnections(); door = null; for (const give of answers.values()) give(null); answers.clear(); }
+
+async function signIns(u) {
+  if (u.pathname === "/.desktop/answer") {
+    const state = u.searchParams.get("state") || "";
+    const got = door && await new Promise((ok) => answers.set(state, ok));
+    return got ? Response.json(got) : new Response("", { status: 404 });
+  }
+  if (u.pathname !== "/.desktop/listen") return new Response("", { status: 404 });
+  clearTimeout(doorTimer);
+  doorTimer = setTimeout(closeDoor, DOOR_MINUTES * 60_000);
+  if (!door) {
+    const s = http.createServer((q, r) => {
+      const a = new URL(q.url, "http://127.0.0.1"), give = answers.get(a.searchParams.get("state") || "");
+      // Only what a sign-in under way waits for: another program or page knows no state.
+      const known = q.method === "GET" && a.pathname === "/connected" && give;
+      r.writeHead(known ? 200 : 404, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'", "Referrer-Policy": "no-referrer", Connection: "close" });
+      r.end(known ? `<!DOCTYPE html><title>Airanis</title><p>${t("signed_in")}</p>` : "");
+      if (!known) return;
+      answers.delete(a.searchParams.get("state"));
+      give(Object.fromEntries(["state", "code", "error", "iss"].map((k) => [k, a.searchParams.get(k) || ""])));
+      if (win) { win.show(); win.focus(); }
+      if (!answers.size) { clearTimeout(doorTimer); doorTimer = setTimeout(closeDoor, 1000); }
+    });
+    const listen = (port) => new Promise((ok, no) => { s.once("error", no); s.listen(port, "127.0.0.1", () => { s.off("error", no); ok(); }); });
+    try { await listen(DOOR); } catch { await listen(0); }
+    door = s;
+  }
+  return Response.json({ redirect: `http://127.0.0.1:${door.address().port}/connected` });
 }
 
 /**
@@ -64,8 +104,8 @@ function openToApis(s) {
     h["Access-Control-Allow-Origin"] = [SITE];
     h["Access-Control-Expose-Headers"] = ["*"];
     if (d.method !== "OPTIONS") { done({ responseHeaders: h }); return; }
-    h["Access-Control-Allow-Methods"] = ["GET, POST"];
-    h["Access-Control-Allow-Headers"] = ["authorization, content-type, x-api-key, anthropic-version, anthropic-beta, anthropic-dangerous-direct-browser-access"];
+    h["Access-Control-Allow-Methods"] = ["GET, POST, DELETE"];
+    h["Access-Control-Allow-Headers"] = ["authorization, content-type, x-api-key, anthropic-version, anthropic-beta, anthropic-dangerous-direct-browser-access, mcp-session-id, mcp-protocol-version"];
     done({ responseHeaders: h, statusLine: "HTTP/1.1 200 OK" });
   });
 }

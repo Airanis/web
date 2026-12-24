@@ -2,7 +2,7 @@
 // (the harness's /connections). A server that wants a sign-in opens its own page; the app waits for it to be done.
 
 import { h, clear, toast, dialog, icon, iconButton } from "./ui.js";
-import { t } from "./config.js";
+import { config, t } from "./config.js";
 import * as api from "./api.js";
 import { pick } from "./files.js";
 import { read } from "./import.js";
@@ -67,17 +67,18 @@ export async function connectionsCard(holder) {
   if (!Array.isArray(got.items)) return;
   const draw = async (again = true) => {
     if (again) got = await api.connections().catch(() => got);
-    clear(box).append(section(t("connections")), h("div", { class: "card" }, caption(t("connections_hint")),
-      got.items.map((c) => h("div", { class: "item" }, icon("share"),
+    clear(box).append(section(t("connections")), h("div", { class: "card" }, caption(t(config.local ? "connections_local" : "connections_hint")),
+      got.items.map((c) => [h("div", { class: "item" }, icon("share"),
         h("span", { class: "item-text" }, h("span", { class: "item-title", text: c.label }), h("span", { class: "item-sub", text: `${stateText(c)} · ${new URL(c.url).host}` })),
         h("span", { class: "item-actions" },
           c.state === "connected" ? null : h("button", { class: "btn secondary", text: t("connection_again"), onclick: () => act(() => api.connectAgain(c.id)) }),
           iconButton("delete", t("delete"), async () => {
-            if (await dialog({ title: t("connection_remove", { name: c.label }), body: h("p", { text: t("connection_remove_hint") }), buttons: [
+            if (await dialog({ title: t("connection_remove", { name: c.label }), body: h("p", { text: t(config.local ? "connection_remove_local" : "connection_remove_hint") }), buttons: [
               { label: t("cancel"), kind: "secondary", result: false }, { label: t("delete"), kind: "danger", result: true }] })) {
               await api.removeConnection(c.id).catch((e) => toast(e.message)); draw();
             }
-          })))),
+          }))),
+      config.local ? h("label", { class: "check" }, h("input", { type: "checkbox", checked: c.real, onchange: (e) => api.realNames(c.id, e.target.checked) }), h("span", { text: t("connection_real", { name: c.label }) })) : null]),
       h("button", { class: "btn secondary", text: t("connection_add"), onclick: add })));
   };
   /** Runs what connects; when the server wants a sign-in, offers its page and waits. */
@@ -94,9 +95,9 @@ export async function connectionsCard(holder) {
     const token = h("input", { class: "field", type: "password", autocomplete: "off" });
     const id = h("input", { class: "field", autocomplete: "off" }), secret = h("input", { class: "field", type: "password", autocomplete: "off" });
     await dialog({ title: t("connection_add"), body: h("div", {},
-      field(t("connection_url"), url), field(t("connection_name"), label), caption(t("connection_warning")),
+      field(t("connection_url"), url), field(t("connection_name"), label), caption(t(config.local ? "connection_warning_local" : "connection_warning")),
       h("details", {}, h("summary", { text: t("connection_more") }), field(t("connection_key"), token),
-        got.sign_in ? [field(t("connection_client"), id), field(t("connection_secret"), secret)] : null)),
+        got.sign_in ? [field(t("connection_client"), id), field(t("connection_secret"), secret), got.redirect ? caption(t("connection_redirect", { url: got.redirect })) : null] : null)),
       buttons: [{ label: t("cancel"), kind: "secondary", result: false }, { label: t("connection_do"), value: async () => {
         if (!url.value.trim()) return undefined;
         const body = { url: url.value.trim(), label: label.value, token: token.value, client_id: id.value, client_secret: secret.value };
@@ -118,7 +119,7 @@ async function signIn(c) {
     const now = (await api.connections().catch(() => null))?.items.find((x) => x.id === c.id);
     if (now && !["authorize", "connecting"].includes(now.state)) {
       box.close();
-      toast(now.state === "connected" ? t("connection_done", { name: c.label }) : now.error || t("unavailable"));
+      toast(now.state === "connected" ? t("connection_done", { name: now.label }) : now.error || t("unavailable"));
       return;
     }
   }

@@ -37,6 +37,21 @@ export function newConversation(about = null) {
   return c;
 }
 
+/** A new conversation of mine going on from message [i] of [conv]: what was said up to it, the original untouched. */
+export function branch(conv, i) {
+  const now = Date.now();
+  const messages = JSON.parse(JSON.stringify(conv.messages.slice(0, i + 1)));
+  // From someone else's conversation, or a shared one: a private copy, where names stay in the text only.
+  const c = { id: uuid(), title: conv.title || "", createdAt: now, updatedAt: now, origin: "web", projectId: conv.sharedOwner ? null : conv.projectId || null,
+    pinned: false, archived: false, messages, branchOf: { id: conv.id, title: conv.title || "" } };
+  for (const m of messages) {
+    delete m.mentions; delete m.pinned;
+    if (m.creations && (conv.sharedOwner || sharing.isShared(conv))) m.creations = m.creations.map((k) => k.sharedIn ? k : { ...k, sharedIn: { owner: conv.sharedOwner || sharing.shared.me, id: conv.id } });
+  }
+  if (conv.miniapp && !conv.sharedOwner) c.miniapp = conv.miniapp;
+  return c;
+}
+
 /** What a turn sends besides the messages: the project's memory, instructions, tools; the mini-app's. */
 function turnOptions(conv, projects) {
   const p = conv.projectId ? projects.get(conv.projectId) : null;
@@ -142,6 +157,8 @@ export function render(root, conv, ctx) {
   function renderAbout() {
     clear(aboutBar);
     const acts = (conv.miniapp?.actions || []).filter((a) => a.open || a.restart);
+    const from = conv.branchOf;
+    if (from?.id) aboutBar.append(h("div", { class: "chips" }, h("button", { class: "chip", onclick: () => ctx.open?.(from.id) }, icon("branch"), t("branch_of", { name: from.title || "…" }))));
     if (acts.length) aboutBar.append(h("div", { class: "chips" }, acts.map((a) => h("button", { class: "chip",
       text: a.label || (a.restart ? t("new_chat") : a.open?.title || ""),
       onclick: () => (a.restart ? ctx.restart?.(conv.miniapp) : ctx.openPage?.(a.open)) }))));
@@ -179,6 +196,7 @@ export function render(root, conv, ctx) {
       el.append(h("div", { class: "msg-actions" },
         iconButton("copy", t("copy"), () => navigator.clipboard?.writeText(m.content).then(() => toast(t("copied"))), "small"),
         last && !controller ? iconButton("regenerate", t("regenerate"), regenerate, "small") : null,
+        ctx.branch && !controller && !conv.miniapp?.responder ? iconButton("branch", t("branch"), () => ctx.branch(branch(conv, i)), "small") : null,
         // Local mode: what left for the API for this answer, as it left (anonymized).
         m.sent ? iconButton("lock", t("local_sent"), () => sentView.show(sentView.parse(m.sent)), "small") : null));
     }
@@ -224,7 +242,8 @@ export function render(root, conv, ctx) {
 
   async function send() {
     const text = field.value.trim();
-    const ready = pending.filter((a) => !a.name.endsWith("…"));
+    if (pending.some((a) => a.name.endsWith("…"))) return;      // a file is still being read: it would be left out
+    const ready = [...pending];
     if ((!text && !ready.length) || inviting) return;
     inviting = true;
     try { if (!await bringIn(text)) return; } finally { inviting = false; }

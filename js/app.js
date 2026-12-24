@@ -178,7 +178,7 @@ function showChat(conv, prompt = "") {
   chat.render(body, conv, {
     projects: conv.sharedOwner ? sharing.shared.projects : state.projects, prompt, saved: () => state.conversations.has(conv.id),
     refresh: async () => { const news = await sharing.refresh(conv, () => chat.busy(conv) || saving.get(conv.id)?.pending); if (news) { sharing.seen(conv.id); drawDrawer(); } return news; },
-    save: (c) => { save(c); kept(); bar.querySelector("h1").textContent = c.title || config.name; if (location.hash !== `#/c/${encodeURIComponent(c.id)}`) history.replaceState(null, "", `#/c/${encodeURIComponent(c.id)}`); },
+    save: (c) => { save(c); kept(); bar.querySelector("h1").textContent = c.title || config.name; if (bar.isConnected && location.hash !== `#/c/${encodeURIComponent(c.id)}`) history.replaceState(null, "", `#/c/${encodeURIComponent(c.id)}`); },
     changed: () => drawDrawer(),
     // Shares it before the message goes; a new one is kept first, empty, for the store to know what is shared.
     invite: async (list, title) => {
@@ -193,6 +193,14 @@ function showChat(conv, prompt = "") {
     },
     openPage: (spec) => openPage(spec, conv.miniapp || null, ""),
     restart: (about) => discuss(about, ""),
+    branch: (c) => {
+      const base = c.title.replace(/ \(\d+\)$/, ""), titles = new Set([...state.conversations.values()].map((x) => x.title));
+      let n = 2;
+      while (titles.has(`${base} (${n})`)) n++;
+      c.title = `${base} (${n})`;
+      state.conversations.set(c.id, c); save(c); go(`#/c/${encodeURIComponent(c.id)}`); toast(t("branched"));
+    },
+    open: (id) => (state.conversations.has(id) ? go(`#/c/${encodeURIComponent(id)}`) : toast(t("conversation_gone"))),
   });
 }
 

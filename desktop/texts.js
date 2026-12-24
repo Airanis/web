@@ -1,6 +1,7 @@
 // The texts of the desktop app itself (menus, first window); those of the chat are the web app's.
 export const TEXTS = {
   en: {
+    signed_in: "You can close this page and go back to the app.",
     file: "File", edit: "Edit", view: "View", help: "Help",
     new_chat: "New chat", connection: "Connection…", keep: "Keep running when the window is closed", start: "Start with the computer",
     shortcut: "Shortcut {keys}: show or hide", shortcut_taken: "The shortcut {keys} is not available on this computer.", quit: "Quit", open: "Open Airanis",
@@ -16,6 +17,7 @@ export const TEXTS = {
     change: "You can change this later: File › Connection…",
   },
   fr: {
+    signed_in: "Tu peux fermer cette page et revenir à l'app.",
     file: "Fichier", edit: "Édition", view: "Affichage", help: "Aide",
     new_chat: "Nouveau chat", connection: "Connexion…", keep: "Rester ouvert quand la fenêtre est fermée", start: "Démarrer avec l'ordinateur",
     shortcut: "Raccourci {keys} : afficher ou cacher", shortcut_taken: "Le raccourci {keys} n'est pas disponible sur cet ordinateur.", quit: "Quitter", open: "Ouvrir Airanis",

@@ -28,6 +28,11 @@ const api = await listen(async (q, r) => {
   for (const p of ["Hello ", "from ", "the model"]) r.write(`data: ${JSON.stringify({ choices: [{ delta: { content: p } }] })}\n\n`);
   r.end("data: [DONE]\n\n");
 }, "0.0.0.0");
+// The model that calls tools and an MCP server behind a sign-in, neither accepting calls from a web page (the web app's own test uses them too).
+const free = () => new Promise((ok) => { const s = http.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+const [model, garden] = [await free(), await free()];
+const outside = spawn(process.platform === "win32" ? "python" : "python3", ["-B", path.join(WEB, "tools/e2e/outside.py"), String(model), String(garden), "no-cors"], { stdio: ["ignore", "pipe", "inherit"] });
+await new Promise((ok) => outside.stdout.once("data", ok));
 let signedIn = false;                                                                        // a sign-in page stands in front, as some servers have
 const site = await listen((q, r) => {
   const p = new URL(q.url, "http://x").pathname;
@@ -104,6 +109,24 @@ try {
   await g.js('window.open("file:///etc/hosts"); location.href = "https://example.org/"; 1'); await sleep(800);
   assert.equal(await g.js("location.href"), was); assert.equal((await targets()).length, 1);
   assert.notEqual(await g.js('fetch("app://airanis/..%2fmain.js").then((r) => r.status, () => 0)'), 200);
+  // An outside service: the browser is played here, which comes back to this computer.
+  await g.js('location.hash = "#/settings/general"');
+  await g.until('document.body.innerText.includes("The app calls them itself") || document.body.innerText.includes("This app calls them itself")');
+  await g.fill('input[placeholder="https://api.openai.com/v1"]', `http://127.0.0.1:${model}/v1`);
+  await g.js('[...document.querySelectorAll("button")].find((b) => b.textContent === "Add a service").click()');
+  await g.fill('.dialog input[type="url"]', `http://127.0.0.1:${garden}/mcp`);
+  await g.js('[...document.querySelectorAll(".dialog footer .btn")].at(-1).click()');
+  await g.until('!!document.querySelector(".dialog a.btn")');
+  const back = await fetch(await g.js('document.querySelector(".dialog a.btn").href'));
+  assert.equal(back.status, 200); assert.match(back.url, /^http:\/\/127\.0\.0\.1:\d+\/connected\?/); assert.match(await back.text(), /go back to the app/);
+  await g.until('document.body.innerText.includes("Connected, 1 tools")'); await g.shot("5-service");
+  assert.equal((await fetch(back.url).catch(() => ({ status: 404 }))).status, 404, "an answer is taken once");
+  const ask = async (text, shows) => { await g.js('location.hash = "#/"'); await g.until('!!document.querySelector(".composer textarea")'); await g.fill(".composer textarea", text);
+    await g.js('document.querySelector(".composer textarea").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))');
+    await g.until(`document.querySelector(".messages")?.innerText.includes(${JSON.stringify(shows)})`); };
+  await ask("water the garden", "Watered for nobody");
+  await ask("endless", "stopped after 10 seconds");
+  step("an outside service with its sign-in, and code run apart");
   assert.deepEqual(g.errors, []);
   step("the page is kept in its box");
   { const how = await stop(); if (process.platform !== "win32") assert.equal(how, 0, "how it stops"); }; read(); launch();
@@ -124,5 +147,6 @@ try {
   step("nothing asked by itself");
   console.log("All good.");
 } catch (e) { console.log("FAILED ", e.message); process.exitCode = 1; app?.kill("SIGKILL"); }
+outside.kill();
 fs.rmSync(data, { recursive: true, force: true });
 process.exit();

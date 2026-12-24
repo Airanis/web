@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 rm -rf site
 bash ../tools/build-pages.sh "$PWD/site" >/dev/null
 # While working on it: DRAFT=1 takes the files as they are now, committed or not.
-if [ -n "${DRAFT:-}" ]; then cp -r ../js ../css site/; fi
+if [ -n "${DRAFT:-}" ]; then cp -r ../js ../css ../run.html ../connected.html site/; fi
 # In its own window the app may also call a model at home, which has no certificate (http://192.168.…).
 python3 - site/index.html <<'P'
 import sys

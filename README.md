@@ -49,6 +49,8 @@ Apache-2.0. Part of [Airanis](https://github.com/airanis).
   servers for everyone, the limits. Needs a harness and a gateway that offer it (`js/server.js`).
 - **Connections** (Settings, when the harness has `[connections]` on): MCP servers a person adds for themselves, with a key
   or a sign-in on the service's own page.
+- **Continue from a message**: a copy of the conversation up to it goes on by itself, the first one stays as it was.
+- **Cutting someone's access** (Settings › People, administrators): at once on all their devices, and given back the same way.
 - **Notifications** (Web Push): reminders, finished work, messages and mentions, from the store (`[push]` with a VAPID
   key); a touch opens the conversation.
 - **Settings › Usage**: the harness's usage log (summary, each tool, mini-apps, accounts for administrators).
@@ -68,6 +70,13 @@ may stay empty: the first one it lists) or Claude's. It must answer CORS for the
   runs). Under each answer, a button shows what left, as it left; Settings list the last 100 requests.
 - **Tools**: memory, tasks, notes, calendar (on this browser's data), and Wikipedia, Open-Meteo weather and a SearXNG
   search if one is set. The web tools get the arguments anonymized: a hidden value is never sent out.
+- **Outside services** (Settings › Connections): MCP servers over streamable HTTP, called by the browser itself (`js/mcp.js`),
+  with a key or a sign-in (OAuth with PKCE, back on `connected.html`). What the anonymizer hid is refused to them unless
+  the person allows it for that service. A page only reaches the servers that answer CORS; the desktop app reaches the others.
+- **Code**: the assistant writes JavaScript for exact calculations or to go through the conversation's files; `run.html` runs it
+  in a frame of no site, without network, ten seconds at most (Settings turns it off). After a change in that file, run
+  `tools/run-hash.py`. A Content-Security-Policy set by your server must let it run: `worker-src blob:` and its script's hash
+  (written at the top of the file) in `script-src`, for `run.html`.
 - **Learning**: after each answer, the lasting facts it told are kept in the memory (can be turned off).
 - The API key is encrypted with a key the browser made and cannot give out (WebCrypto). The connection uses the
   browser's TLS: post-quantum with the servers that offer it, which a page cannot require.
@@ -93,7 +102,8 @@ Pages. Give it an origin of its own (a subdomain): the browser keeps keys and co
 It has its icon near the clock, stays there when the window is closed, comes back with Ctrl+Alt+Space, and can start with
 the computer; the File menu turns each of these off. The pages cannot reach the computer (sandboxed, no Node.js, no
 preload); links open in the browser. It asks for nothing by itself: no telemetry, no spelling dictionaries, no search for new
-versions (Help › Versions opens the page). Notifications of the server (Web Push) do not reach it. The files are not signed: Windows
+versions (Help › Versions opens the page). Signing in to an outside service opens the browser, which comes back to
+`http://127.0.0.1:47813/connected`, listened to on this computer only while it is waited for. Notifications of the server (Web Push) do not reach it. The files are not signed: Windows
 shows a warning at the installation.
 
 ```bash

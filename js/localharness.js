@@ -12,6 +12,8 @@ import * as db from "./localdb.js";
 import { table as newTable, maskAll, StreamRestorer, TOKEN } from "./anonymize.js";
 import { occurrences } from "./localcal.js";
 import { turnsOf, asText } from "./sent.js";
+import * as mcp from "./mcp.js";
+import * as runner from "./run.js";
 
 const MAX_ROUNDS = 6;
 const CLAUDE_DEFAULT = "claude-opus-5-5";
@@ -21,7 +23,7 @@ const CLAUDE_DEFAULT = "claude-opus-5-5";
 export async function settings() {
   return {
     url: await db.get("api.url", ""), model: await db.get("api.model", ""), hasKey: !!(await db.get("api.key")),
-    anonymize: await db.get("anonymize", true), learn: await db.get("learn", true), web: await db.get("web", true), searx: await db.get("searx", ""),
+    anonymize: await db.get("anonymize", true), learn: await db.get("learn", true), code: await db.get("code", true), web: await db.get("web", true), searx: await db.get("searx", ""),
   };
 }
 export const set = db.set;
@@ -35,6 +37,8 @@ export function atHome(url) {
   return u.protocol === "http:" && (/^(10|127|192\.168|169\.254|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.[\d.]+$/.test(u.hostname)
     || /^[a-z0-9-]*[a-z][a-z0-9-]*(\.(local|lan|home|internal|home\.arpa))?$/i.test(u.hostname));
 }
+
+mcp.homeIs(atHome);
 
 export async function missing() {
   const s = await settings();
@@ -57,6 +61,7 @@ const TEXTS = {
     known: "What you know about the person (use it only when relevant, never recite it):",
     learn: (known, q, a) => `Already known about the person:\n${known}\n\nLast exchange:\nPerson: ${q}\nAssistant: ${a}\n\nList the new lasting facts about the person this exchange tells (preferences, people close to them, plans, circumstances), one per line starting with "- ", each standing on its own. Nothing about the assistant, nothing already known, nothing passing. If there is nothing, answer NONE.`,
     hidden: "Refused: these arguments contain personal data hidden from you (a token such as PERSON_1); a web tool would send it out of the browser. Search without it, or tell the person.",
+    service: (label) => `Refused: these arguments contain personal data hidden from you (a token such as PERSON_1), which ${label} does not receive. Do without it, or tell the person: Settings, Connections lets them give this service the real values.`,
   },
   fr: {
     system: (name, now) => `Tu es ${name}, un assistant personnel qui tourne dans le navigateur de la personne. Réponds dans sa langue, clairement et brièvement ; utilise le Markdown quand il aide. Maintenant : ${now}.`,
@@ -65,6 +70,7 @@ const TEXTS = {
     known: "Ce que tu sais de la personne (à n'utiliser que si c'est utile, sans le réciter) :",
     learn: (known, q, a) => `Déjà connu de la personne :\n${known}\n\nDernier échange :\nPersonne : ${q}\nAssistant : ${a}\n\nListe les faits durables nouveaux sur la personne que cet échange apprend (goûts, proches, projets, situation), un par ligne commençant par « - », chacun compréhensible seul. Rien sur l'assistant, rien de déjà connu, rien de passager. S'il n'y a rien, réponds AUCUN.`,
     hidden: "Refusé : ces arguments contiennent une donnée personnelle qu'on te cache (un jeton comme PERSON_1) ; un outil web l'enverrait hors du navigateur. Cherche sans, ou dis-le à la personne.",
+    service: (label) => `Refusé : ces arguments contiennent une donnée personnelle qu'on te cache (un jeton comme PERSON_1), que ${label} ne reçoit pas. Fais sans, ou dis-le à la personne : Réglages, Connexions permet de donner les vraies valeurs à ce service.`,
   },
 };
 const T = () => TEXTS[config.lang] || TEXTS.en;
@@ -100,6 +106,10 @@ function specs(s, canRead, canWrite) {
       ["weather", "Weather now and for the next days at a place (Open-Meteo).", obj({ place: str("A town (with its country if ambiguous)"), days: { type: "integer", description: "Days of forecast, 1 to 7 (default 3)" } }, ["place"])],
     );
   }
+  if (s.code) out.push(["run_code", "Runs JavaScript in this browser, apart from everything (no network, no import, 10 seconds): exact calculations, dates, sorting and counting, "
+    + "going through the files of the conversation. The code is the body of an async function: return the result, or console.log it. `files` gives the text of the conversation's files by name. "
+    + "show({type: \"chart\", title, data: {kind: \"line\" | \"bar\", labels: [], series: [{name, values: []}]}}) or show({type: \"table\", title, data: {columns: [], rows: [[]]}}) draws it for the person.",
+    obj({ code: str("The JavaScript") }, ["code"])]);
   return out.map(([name, description, parameters]) => ({ name, description, parameters }));
 }
 
@@ -251,6 +261,12 @@ async function runTool(name, a, ctx) {
       return `${p.name}, ${p.admin1 || ""}, ${p.country || ""}\nNow: ${c.temperature_2m} °C (feels ${c.apparent_temperature} °C), ${WMO[c.weather_code] || c.weather_code}, wind ${c.wind_speed_10m} km/h, precipitation ${c.precipitation} mm\n` +
         (d.time || []).map((t, i) => `${t}: ${WMO[d.weather_code[i]] || d.weather_code[i]}, ${d.temperature_2m_min[i]}–${d.temperature_2m_max[i]} °C, rain ${d.precipitation_sum[i]} mm (${d.precipitation_probability_max[i]} %)`).join("\n");
     }
+    case "run_code": {
+      if (!String(a.code || "").trim()) throw new Error("code missing");
+      const r = await runner.run(a.code, ctx.files(), ctx.signal);
+      r.widgets.forEach((w) => ctx.show({ id: crypto.randomUUID(), ...w }));
+      return runner.told(r);
+    }
     default: throw new Error(`unknown tool ${name}`);
   }
 }
@@ -396,7 +412,11 @@ export async function chat(body, onEvent, signal) {
   const canWrite = memories.length > 0 && body.memory !== "explicit";
   const chatMsgs = (body.messages || []).filter((m) => m.role === "user" || m.role === "assistant");
   const query = [...chatMsgs].reverse().find((m) => m.role === "user")?.content || "";
-  const tools = specs(s, memories.length > 0, canWrite);
+  const services = Object.fromEntries((await mcp.tools()).map((x) => [x.name, x]));
+  const tools = [...specs(s, memories.length > 0, canWrite), ...Object.values(services).map(({ name, description, parameters }) => ({ name, description, parameters }))];
+  // The files of the conversation, for run_code: those of this message whole, even when the model reads their beginning only.
+  const files = () => ({ ...runner.filesOf(chatMsgs), ...Object.fromEntries((body.files || []).filter((f) => f.type === "text/plain")
+    .map((f) => [f.name.replace(/\.txt$/, ""), new TextDecoder().decode(Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0)))])) });
   const system = await systemPrompt(body, query, tools.length > 0);
   const lastUser = chatMsgs.map((m) => m.role).lastIndexOf("user");
 
@@ -429,19 +449,23 @@ export async function chat(body, onEvent, signal) {
     if (!reply.calls.length) break;
     turns.push({ role: "assistant", text: reply.text, calls: reply.calls });
     for (const use of reply.calls) {
-      const outward = OUTWARD.has(use.name);
+      const service = services[use.name];
+      const outward = OUTWARD.has(use.name) || (!!service && !service.real);
       let args = use.arguments;
       if (tbl && !outward) { try { args = JSON.parse(restore(JSON.stringify(use.arguments))); } catch { /* as written */ } }
       onEvent({ type: "status", status: "tool", detail: use.name });
       let ok = true, result;
-      if (outward && tbl && TOKEN.test(JSON.stringify(args))) { ok = false; result = T().hidden; }
+      if (outward && tbl && TOKEN.test(JSON.stringify(args))) { ok = false; result = service ? T().service(service.label) : T().hidden; }
       else {
-        try { result = await runTool(use.name, args, { memories, conversation: body.conversation || "", settings: s }); }
-        catch (e) { ok = false; result = e.message || String(e); }
+        try {
+          if (service) await db.logOutgoing(service.host, !!tbl && outward, 0, `${service.tool} ${JSON.stringify(args)}`);
+          result = service ? await mcp.call(service.connection, service.tool, args, signal)
+            : await runTool(use.name, args, { memories, conversation: body.conversation || "", settings: s, files, signal, show: (w) => onEvent({ type: "widget", widget: w }) });
+        } catch (e) { if (signal?.aborted) throw e; ok = false; result = e.message || String(e); }
       }
       used.push(use.name);
-      const group = use.name.startsWith("memory") ? "memory" : outward ? "web" : "planner";
-      onEvent({ type: "tool", call: { group, label: group, tool: use.name, arguments: JSON.stringify(args), ok, result } });
+      const group = service ? service.label : use.name === "run_code" ? "code" : use.name.startsWith("memory") ? "memory" : outward ? "web" : "planner";
+      onEvent({ type: "tool", call: { group, label: group, tool: service?.tool || use.name, arguments: JSON.stringify(args), ok, result } });
       turns.push({ role: "tool", id: use.id, name: use.name, content: await mask(result) });
     }
   }

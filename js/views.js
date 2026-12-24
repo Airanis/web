@@ -488,7 +488,11 @@ export async function settings(body, nav, tab = "general") {
 }
 
 async function general(holder, nav) {
-  if (config.local) { await localSettings(holder); importCard(holder, nav); return; }
+  if (config.local) { 
+    await localSettings(holder); connectionsCard(holder); importCard(holder, nav);
+    holder.append(h("p", { class: "caption", style: { textAlign: "center", marginTop: "24px" }, text: `${config.name} · ${t("local_mode")}` }));
+    return;
+  }
   const mine = prefs();
   const who = auth.profile();
   // The model
@@ -562,12 +566,20 @@ async function miniAppSettings(holder, nav) {
 async function people(holder) {
   if (auth.profile()?.profile !== "admin") { holder.append(empty(t("unavailable"))); return; }
   holder.append(spinner());
-  let data;
+  let data, cut = null;                     // cut: whose access is cut; null when the gateway is older
   const label = (p) => ({ admin: t("admin"), child: t("child"), user: t("person"), "": p.lastSeen ? t("person") : t("people_never") })[p.profile] ?? p.profile;
   const nameOf = (id) => data.people.find((p) => p.id === id)?.name || id.split(":").pop();
 
+  const isCut = (p) => !!cut?.cut.some((x) => x.id === p.id);
+  /** Said before: what it does, and what it cannot do. Giving it back asks nothing. */
+  async function setCut(p, on) {
+    if (on && !await dialog({ title: t("people_cut_title", { name: p.name }), body: h("p", { text: t("people_cut_confirm") }), buttons: [
+      { label: t("cancel"), kind: "secondary", result: false }, { label: t("people_cut_do"), kind: "danger", result: true }] })) return;
+    await run(async () => { if (!(await api.setAccess(p.id, on)).background) toast(t("people_cut_partly")); });
+  }
+
   async function load() {
-    try { data = await api.people(); } catch (e) { clear(holder).append(failedCard(e)); return; }
+    try { [data, cut] = await Promise.all([api.people(), api.access().catch(() => null)]); } catch (e) { clear(holder).append(failedCard(e)); return; }
     draw();
   }
   /** Makes the change, then shows what the server has; what was refused is said. */
@@ -581,19 +593,21 @@ async function people(holder) {
       h("div", { class: "card list" }, data.groups.map((g) => row(g.label, g.members.map(nameOf).join(", ") || t("group_empty"), { onclick: () => edit(g) })),
         row(t("group_new"), "", { lead: icon("plus"), onclick: () => ask(t("group_new"), "", (v) => run(() => api.makeGroup(v))) })),
       section(t("people")), h("p", { class: "caption", text: t("people_hint") }),
-      h("div", { class: "card list" }, data.people.map((p) => row(p.name, [label(p), ...p.groups.map((n) => data.groups.find((g) => g.name === n)?.label || n)].join(" · ")
+      h("div", { class: "card list" }, data.people.map((p) => row(p.name, [isCut(p) ? t("people_cut") : "", label(p), ...p.groups.map((n) => data.groups.find((g) => g.name === n)?.label || n)].filter(Boolean).join(" · ")
         + (p.devices.length ? ` — ${p.devices.map((d) => d.name).join(", ")}` : ""), { onclick: () => person(p) }))));
   }
 
   const switches = (items) => h("div", {}, items.map(([text, on, change]) => checkbox(text, on, (v) => run(() => change(v)))));
   const done = { label: t("ok"), result: true };
 
-  function person(p) {
-    dialog({ title: p.name, buttons: [done], body: h("div", {},
+  async function person(p) {
+    const buttons = cut?.editable && p.id !== me ? [{ label: t(isCut(p) ? "people_cut_back" : "people_cut_do"), kind: isCut(p) ? "secondary" : "danger", result: "cut" }, done] : [done];
+    const choice = await dialog({ title: p.name, buttons, body: h("div", {},
       h("p", { class: "muted", text: [label(p), p.lastSeen ? ago(p.lastSeen, config.lang) : ""].filter(Boolean).join(" · ") }),
       section(t("devices")), p.devices.length ? p.devices.map((d) => h("div", { text: `${d.name}${d.seenAt ? ` · ${ago(d.seenAt, config.lang)}` : ""}` })) : h("p", { class: "muted", text: t("no_device") }),
       data.groups.length ? section(t("groups")) : null,
       switches(data.groups.map((g) => [g.label, g.members.includes(p.id), (v) => api.setMember(g.name, p.id, v)]))) });
+    if (choice === "cut") setCut(p, !isCut(p));
   }
 
   async function edit(g) {
@@ -612,6 +626,7 @@ async function people(holder) {
       && input.value.trim() && input.value.trim() !== value) use(input.value.trim());
   }
 
+  const me = await api.me().then((x) => x.id || x.user_id || "", () => "");
   load();
 }
 

@@ -6,6 +6,7 @@ import { uuid } from "./ui.js";
 import * as localdb from "./localdb.js";
 import * as localHarness from "./localharness.js";
 import { occurrences as localOccurrences } from "./localcal.js";
+import * as mcp from "./mcp.js";
 
 // Local mode (config.local): no server of the installation. The store's documents, the memory and the harness are
 // this browser's (localdb.js, localharness.js); what needs a server answers so (ApiError 501).
@@ -240,12 +241,18 @@ export async function adminPull(method, name) { return json(`${config.harnessPat
 export async function adminTools(method = "GET", group = "", body) { return json(`${config.harnessPath}/admin/tools${group ? `/${enc(group)}` : ""}`, { method, body }); }
 export async function adminLimits(method = "GET", rules) { return json("/admin/limits", { method, body: rules && { rules } }); }
 
+/** Whose access is cut, and cutting it or giving it back (administrators; the gateway's): {editable, cut: [{id, at, by}], background}. */
+export async function access() { return json("/admin/access"); }
+export async function setAccess(person, cut) { return json(`/admin/access/${enc(person)}`, { method: "PUT", body: { cut } }); }
+
 /** The person's own MCP servers (harness connections.py): {items: [{id, label, url, state, error, tools}], sign_in}. */
-export async function connections() { return json(`${config.harnessPath}/connections`); }
+export async function connections() { return config.local ? mcp.connections() : json(`${config.harnessPath}/connections`); }
 /** Adds one; {authorize}: the page where the person signs in to it. */
-export async function addConnection(body) { return json(`${config.harnessPath}/connections`, { method: "POST", body }); }
-export async function connectAgain(id) { return json(`${config.harnessPath}/connections/${enc(id)}/connect`, { method: "POST", body: {} }); }
-export async function removeConnection(id) { return json(`${config.harnessPath}/connections/${enc(id)}`, { method: "DELETE" }); }
+export async function addConnection(body) { return config.local ? mcp.add(body) : json(`${config.harnessPath}/connections`, { method: "POST", body }); }
+export async function connectAgain(id) { return config.local ? mcp.again(id) : json(`${config.harnessPath}/connections/${enc(id)}/connect`, { method: "POST", body: {} }); }
+/** Without a server: whether this service receives the real names (mcp.js). */
+export async function realNames(id, on) { return mcp.setReal(id, on); }
+export async function removeConnection(id) { return config.local ? mcp.remove(id) : json(`${config.harnessPath}/connections/${enc(id)}`, { method: "DELETE" }); }
 
 /** Tool groups: {id: {label, description, category, tools: [{name, description}]}}. */
 export async function tools() { return json(`${config.harnessPath}/tools`); }

@@ -39,7 +39,7 @@ def scenario(browser, errors, people):
         g = c.new_page()
         g.set_default_timeout(8000)
         g.on("pageerror", lambda e: errors.append(f"{user}: {e}"))
-        g.on("console", lambda m: errors.append(f"{user}: {m.text}") if m.type == "error" else None)
+        g.on("console", lambda m: errors.append(f"{user}: {m.text}") if m.type == "error" and "403" not in m.text else None)      # 403: cut off, on purpose
         g.goto(site + "/")
         expect(g.locator(".composer textarea")).to_be_visible()
         g.wait_for_timeout(400)
@@ -148,6 +148,16 @@ def scenario(browser, errors, people):
     for name in ("Noémie", "Bastien"): olga.locator(".dialog").get_by_label(name).check()
     olga.wait_for_timeout(300); shot(olga, "8-group"); olga.get_by_role("button", name="OK").click()
     expect(olga.locator(".item", has_text="Hikers").first).to_contain_text("Noémie, Bastien"); shot(olga, "9-people")
+
+    # She cuts someone off: refused at once, then let in again. Nobody cuts their own access.
+    olga.locator(".item", has_text="Olga").last.click(); expect(olga.get_by_role("button", name="Cut access")).to_have_count(0); olga.get_by_role("button", name="OK").click()
+    olga.locator(".item", has_text="Capucine").last.click(); olga.get_by_role("button", name="Cut access").click()
+    expect(olga.locator(".dialog")).to_contain_text("already hold"); shot(olga, "10-cut"); olga.get_by_role("button", name="Cut access").click()
+    expect(olga.locator(".item", has_text="access cut")).to_contain_text("Capucine")
+    capucine.reload(); expect(capucine.locator(".signin")).to_contain_text("has cut the access"); shot(capucine, "11-cut")
+    olga.locator(".item", has_text="access cut").click(); olga.get_by_role("button", name="Give access back").click()
+    expect(olga.locator(".item", has_text="access cut")).to_have_count(0)
+    capucine.reload(); expect(capucine.locator(".composer textarea")).to_be_visible()
     new_chat(noemie, site); noemie.locator(".composer textarea").press_sequentially("@hik")
     expect(noemie.locator(".chip", has_text="@Hikers")).to_be_visible()
     noemie.goto(site + "/#/settings/general"); expect(noemie.locator(".chip", has_text="Mini-apps")).to_be_visible()
