@@ -12,6 +12,7 @@ import * as push from "./push.js";
 import * as sharing from "./sharing.js";
 import { localSettings } from "./localviews.js";
 import { importCard, connectionsCard } from "./connections.js";
+import { serverSettings } from "./server.js";
 
 // Small pieces -----------------------------------------------------------------------------------------------------------
 
@@ -474,7 +475,7 @@ async function editEvent(ev) {
 export async function settings(body, nav, tab = "general") {
   const p = page(body);
   const tabs = config.local ? [["general", t("general")]] : [["general", t("general")], ["miniapps", t("mini_apps")],
-    ...(auth.profile()?.profile === "admin" ? [["people", t("people")]] : []), ["usage", t("usage")]];
+    ...(auth.profile()?.profile === "admin" ? [["people", t("people")], ["server", t("this_server")]] : []), ["usage", t("usage")]];
   p.append(h("div", { class: "chips", style: { marginBottom: "12px" } }, tabs.map(([k, label]) =>
     h("button", { class: `chip ${k === tab ? "on" : ""}`, text: label, onclick: () => nav.go(`#/settings/${k}`) }))));
   const holder = h("div");
@@ -482,6 +483,7 @@ export async function settings(body, nav, tab = "general") {
   if (tab === "usage") usage(holder);
   else if (tab === "miniapps") miniAppSettings(holder, nav);
   else if (tab === "people") people(holder);
+  else if (tab === "server" && auth.profile()?.profile === "admin") serverSettings(holder);
   else general(holder, nav);
 }
 

@@ -234,6 +234,12 @@ export async function removeAttachment(id) {
 
 export async function models() { return config.local ? localHarness.models() : json(`${config.harnessPath}/models`); }
 
+/** What administrators set for everyone: the harness's /admin/models and /admin/tools, the gateway's /admin/limits. */
+export async function adminModels(method = "GET", body) { return json(`${config.harnessPath}/admin/models`, { method, body }); }
+export async function adminPull(method, name) { return json(`${config.harnessPath}/admin/models/pull`, { method, body: name ? { name } : undefined }); }
+export async function adminTools(method = "GET", group = "", body) { return json(`${config.harnessPath}/admin/tools${group ? `/${enc(group)}` : ""}`, { method, body }); }
+export async function adminLimits(method = "GET", rules) { return json("/admin/limits", { method, body: rules && { rules } }); }
+
 /** The person's own MCP servers (harness connections.py): {items: [{id, label, url, state, error, tools}], sign_in}. */
 export async function connections() { return json(`${config.harnessPath}/connections`); }
 /** Adds one; {authorize}: the page where the person signs in to it. */
