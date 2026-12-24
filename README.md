@@ -1,5 +1,14 @@
 # Airanis Web
 
+**Use it now** (trial version):
+
+- **In a browser**: [app.airanis.org](https://app.airanis.org/) (without a server)
+- **Windows**: [installer](https://github.com/Airanis/web/releases/download/desktop-v0.1.0/airanis-desktop-0.1.0-x64.exe) (not signed: More info › Run anyway)
+- **Debian, Ubuntu**: [.deb package](https://github.com/Airanis/web/releases/download/desktop-v0.1.0/airanis-desktop-0.1.0-amd64.deb)
+- **Other Linux**: [archive](https://github.com/Airanis/web/releases/download/desktop-v0.1.0/airanis-desktop-0.1.0-x64.tar.gz)
+
+[All versions and checksums](https://github.com/Airanis/web/releases) · [Guide](https://airanis.org/install-web.html) · [Guide en français](https://airanis.org/fr/installer-web.html)
+
 The web app of an Airanis server: an installable PWA that talks to the [Airanis Gateway](https://github.com/airanis/gateway)
 like the Android app does. Plain HTML, CSS and JavaScript modules: no build step, no dependency, nothing loaded from
 another site.
