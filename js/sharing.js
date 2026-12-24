@@ -104,12 +104,55 @@ export async function refresh(conv, busy) {
 
 const word = /[\p{L}\p{N}_]/u;
 
+/** Lower case, without accents, letter for letter ("@noe" finds Noémie): positions stay those of [s]. */
+export const fold = (s) => s.replace(/[^\x00-\x7f]|[A-Z]/g, (c) => { const x = c.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(); return x.length === 1 ? x : c; });
+
+let known = null, asking = null;     // whom I may write to, as last read: {at, list}
+const KEEP_MS = 5 * 60000;
+
+/** The people and groups of the server I may bring into a conversation, or null until read ([load] reads them). */
+export function contacts() { return known && Date.now() - known.at < KEEP_MS ? known.list : null; }
+export async function loadContacts() {
+  asking ??= api.contacts().then((r) => {
+    known = { at: Date.now(), list: [...(r.contacts || []), ...(r.groups || [])].filter((c) => c.id !== shared.me && c.name) };
+  }).finally(() => { asking = null; });
+  await asking;
+  return known.list;
+}
+
+/** Whether "@" may name someone who is not in [conv] yet: a plain conversation of mine. (In a mini-app's, the messages
+ *  may go to its tool, and it says things made for one person.) */
+export function mayInvite(conv) { return !config.local && !conv.sharedOwner && !conv.miniapp && !conv.temporary; }
+
+/** Whom "@" may name in [conv]: those in it, then the others I may write to and my groups (outside: not in it yet). */
+export function everyone(conv, people) {
+  if (!mayInvite(conv)) return people;
+  const here = new Set(people.map((p) => p.id));
+  const has = (id) => shared.mine.some((s) => s.member === id && ((s.kind === "conversation" && s.id === conv.id) || (s.kind === "project" && s.id === conv.projectId)));
+  return [...people, ...(contacts() || []).filter((c) => !here.has(c.id)).map((c) => ({ ...c, outside: !has(c.id) }))];
+}
+
+/** The ids of the people named by [list]: a group is its members. */
+export const reach = (list) => [...new Set(list.flatMap((p) => p.members || [p.id]))].filter((id) => id !== shared.me);
+
+/** Shares [conv], which the store has, with [list]: all of them, or nobody. */
+export async function invite(conv, list) {
+  const done = [];
+  try {
+    for (const p of list) { await api.setShare("conversation", conv.id, p.id, true); done.push(p); }
+  } catch (e) {
+    await Promise.all(done.map((p) => api.setShare("conversation", conv.id, p.id, false).catch(failed)));
+    throw e;
+  }
+  shared.mine.push(...list.map((p) => ({ kind: "conversation", id: conv.id, member: p.id, memberName: p.name })));
+}
+
 /** Those of [list] whose "@Name" is in [text]; the longest names first, so "@Anne Laure" is not "@Anne". */
 export function mentioned(text, list) {
-  let rest = text.toLowerCase();
+  let rest = fold(text);
   const out = [];
   for (const p of [...list].sort((a, b) => b.name.length - a.name.length)) {
-    const mark = `@${p.name.toLowerCase()}`;
+    const mark = `@${fold(p.name)}`;
     let at = 0, found = false;
     while (p.name && (at = rest.indexOf(mark, at)) >= 0) {
       const after = rest.slice(at + mark.length);
@@ -127,15 +170,17 @@ export function mentioned(text, list) {
 /** A message that starts with someone's name is for them: the assistant does not answer it. */
 export function addressed(text, list) {
   const start = text.trimStart();
-  return start.startsWith("@") && mentioned(start, list).some((p) => start.toLowerCase().startsWith(`@${p.name.toLowerCase()}`));
+  return start.startsWith("@") && mentioned(start, list).some((p) => fold(start).startsWith(`@${fold(p.name)}`));
 }
 
 /** The people "@…" at the end of [before] (the text up to the cursor) may mean, and where it starts. */
 export function suggestions(before, list) {
   const m = before.match(/(?:^|[^\p{L}\p{N}_])@([^@\n]{0,40})$/u);
   if (!m) return { at: -1, people: [] };
-  const typed = m[1].toLowerCase();
-  return { at: before.length - m[1].length - 1, people: list.filter((p) => p.name.toLowerCase().startsWith(typed) && p.name.toLowerCase() !== typed) };
+  const typed = fold(m[1]);
+  // The beginning of any of the names: "@ker" finds Bastien Kermadec.
+  const starts = (name) => { for (let i = 0; i < name.length; i++) if ((!i || !word.test(name[i - 1])) && name.startsWith(typed, i)) return true; return false; };
+  return { at: before.length - m[1].length - 1, people: list.filter((p) => starts(fold(p.name)) && p.name.toLowerCase() !== m[1].toLowerCase()) };
 }
 
 /** The person has the conversation open: its mentions are seen. */

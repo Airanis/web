@@ -180,6 +180,17 @@ function showChat(conv, prompt = "") {
     refresh: async () => { const news = await sharing.refresh(conv, () => chat.busy(conv) || saving.get(conv.id)?.pending); if (news) { sharing.seen(conv.id); drawDrawer(); } return news; },
     save: (c) => { save(c); kept(); bar.querySelector("h1").textContent = c.title || config.name; if (location.hash !== `#/c/${encodeURIComponent(c.id)}`) history.replaceState(null, "", `#/c/${encodeURIComponent(c.id)}`); },
     changed: () => drawDrawer(),
+    // Shares it before the message goes; a new one is kept first, empty, for the store to know what is shared.
+    invite: async (list, title) => {
+      const fresh = !state.conversations.has(conv.id);
+      if (fresh) { conv.title ||= title; save(conv); }
+      await saving.get(conv.id);
+      try { await sharing.invite(conv, list); }
+      catch (e) {
+        if (fresh) { state.conversations.delete(conv.id); conv.title = ""; await api.remove("conversation", conv.id).catch(() => {}); drawDrawer(); }
+        throw e;
+      }
+    },
     openPage: (spec) => openPage(spec, conv.miniapp || null, ""),
     restart: (about) => discuss(about, ""),
   });

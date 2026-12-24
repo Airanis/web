@@ -28,6 +28,9 @@ def token(user, name): return f"{b64({'alg': 'none'})}.{b64({'sub': user, 'prefe
 def asked(): return json.load(urllib.request.urlopen(f"{site}/stand/asked"))["asked"]
 
 
+def new_chat(g, site): g.goto(site + "/#/"); g.reload(); g.wait_for_timeout(400)
+
+
 def scenario(browser, errors, people):
     def person(user, name, phone=False):
         c = browser.new_context(service_workers="block", viewport={"width": 420 if phone else 1100, "height": 800})
@@ -98,6 +101,38 @@ def scenario(browser, errors, people):
     say(capucine, "Which town?"); shows(capucine, "Answer 4"); shot(capucine, "5-project-member")
     noemie.reload(); expect(noemie.locator("body")).to_contain_text("Which town?")
     assert asked()[3]["memories"] == [], "someone else's project: no memory"
+
+
+    # "@" in a new chat brings someone in: said before sending, shared, notified, and the assistant does not answer.
+    before = len(asked())
+    new_chat(noemie, site)
+    field = noemie.locator(".composer textarea")
+    field.click(); field.press_sequentially("@")
+    for name in ("@Bastien", "@Capucine", "@The Team"): expect(noemie.locator(".chip", has_text=name)).to_be_visible()
+    field.press_sequentially("bas"); noemie.locator(".chip", has_text="@Bastien").click()
+    field.press_sequentially("shall we leave at noon?")
+    expect(noemie.locator(".invite")).to_contain_text("Bastien"); shot(noemie, "6-new-chat")
+    field.press("Enter"); shows(noemie, "leave at noon?")
+    bastien.reload(); expect(mentioned(bastien)).to_have_count(1)
+    bastien.locator(".nav-item", has_text="leave at noon?").first.click()
+    expect(bastien.locator(".topbar h1")).to_contain_text("leave at noon?")
+    say(bastien, "@noemie yes"); shows(noemie, "@noemie yes")
+    noemie.wait_for_timeout(1800)
+    assert len(asked()) == before, "for each other, not for the assistant"
+
+    # In a conversation already begun: asked first; "without sharing" shares nothing.
+    new_chat(noemie, site)
+    say(noemie, "A present for Capucine"); shows(noemie, f"Answer {before + 1}")
+    say(noemie, "What would @Bastien say?")
+    expect(noemie.locator(".dialog")).to_contain_text("earlier messages"); shot(noemie, "7-confirm")
+    noemie.get_by_role("button", name="Send without sharing").click(); shows(noemie, f"Answer {before + 2}")
+    assert asked()[-1]["memories"] == ["chat"], "still alone"
+    bastien.reload(); bastien.wait_for_timeout(500)
+    assert bastien.locator(".nav-item", has_text="A present").count() == 0, "nothing shared without a yes"
+    say(noemie, "And @the team?"); noemie.get_by_role("button", name="Share and send").click(); shows(noemie, f"Answer {before + 3}")
+    assert asked()[-1]["memories"] == [], "shared now: no personal memory"
+    capucine.reload(); capucine.locator('button[title="Menu"]').click() if capucine.locator('button[title="Menu"]').is_visible() else None
+    expect(mentioned(capucine)).to_have_count(1)
 
 
 stand = subprocess.Popen([sys.executable, "-B", str(pathlib.Path(o.store) / "tools/stand.py"), "--port", str(o.port), "--web", str(HERE)])

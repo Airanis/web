@@ -69,9 +69,12 @@ export function render(root, conv, ctx) {
   let pending = [];        // attachments of the next message: {name, image?, document?, file?, original?}
   const chipsEl = h("div", { class: "attachments" });
   const namesEl = h("div", { class: "attachments", hidden: true });       // whom "@…" may mean
+  const inviteEl = h("p", { class: "caption invite", hidden: true });     // whom sending would bring in
   let people = [];         // the others in a shared conversation
+  let announced = "";      // those inviteEl names
+  let inviting = false;
   const attachBtn = iconButton("attach", t("attach"), async () => add(await pick()));
-  const composer = h("div", { class: "composer-wrap" }, chipsEl, namesEl, h("div", { class: "composer" }, attachBtn, field, sendBtn));
+  const composer = h("div", { class: "composer-wrap" }, chipsEl, namesEl, inviteEl, h("div", { class: "composer" }, attachBtn, field, sendBtn));
   const home = h("div", { class: "home" }, h("h2", { text: local(config.welcome) || config.name }),
     conv.projectId && ctx.projects.get(conv.projectId) ? h("p", { class: "muted", text: t("in_project", { name: ctx.projects.get(conv.projectId).name }) }) : null);
   const aboutBar = h("div", { class: "about-bar" });
@@ -106,9 +109,16 @@ export function render(root, conv, ctx) {
 
   const fit = () => { field.style.height = "auto"; field.style.height = Math.min(field.scrollHeight, window.innerHeight * 0.4) + "px"; sendBtn.disabled = !controller && (!field.value.trim() && !pending.some((a) => a.image || a.document || a.file) || pending.some((a) => a.name.endsWith("…"))); };
   field.addEventListener("input", fit);
+  const ids = (list) => list.map((p) => p.id).sort().join(" ");
   function suggest() {
     clear(namesEl);
-    const { at, people: found } = sharing.suggestions(field.value.slice(0, field.selectionStart), people);
+    const all = sharing.everyone(conv, people);
+    const { at, people: found } = sharing.suggestions(field.value.slice(0, field.selectionStart), all);
+    if (at >= 0 && sharing.mayInvite(conv) && !sharing.contacts()) sharing.loadContacts().then(() => { if (root.isConnected) suggest(); }).catch(() => {});
+    const news = sharing.mentioned(field.value, all).filter((p) => p.outside);
+    announced = ids(news);
+    inviteEl.hidden = !news.length;
+    inviteEl.textContent = news.length ? t("will_share", { names: news.map((p) => p.name).join(", ") }) : "";
     namesEl.hidden = !found.length;
     for (const p of found.slice(0, 8)) namesEl.append(h("button", { class: "chip", text: `@${p.name}`, onclick: () => {
       const after = field.value.slice(field.selectionStart);
@@ -192,10 +202,32 @@ export function render(root, conv, ctx) {
     await answer();
   }
 
+  /** "@Name" of someone who is not in the conversation: shares it with them before the message goes. False: not sent. */
+  async function bringIn(text) {
+    if (!sharing.mayInvite(conv) || !/(^|[^\p{L}\p{N}_])@[\p{L}\p{N}_]/u.test(text)) return true;
+    if (!sharing.contacts()) await sharing.loadContacts().catch(() => {});
+    const news = sharing.mentioned(text, sharing.everyone(conv, people)).filter((p) => p.outside);
+    if (!news.length) return true;
+    const names = news.map((p) => p.name).join(", ");
+    // What was said before would be read too. In a new chat, the line above the field has said it.
+    if (conv.messages.length || announced !== ids(news)) {
+      const choice = await dialog({ title: t("invite_title", { names }), body: h("p", { text: t(conv.messages.length ? "invite_all" : "invite_new", { names }) }), buttons: [
+        { label: t("cancel"), kind: "secondary", result: null }, { label: t("invite_without"), kind: "secondary", result: "without" }, { label: t("invite_send"), result: "share" }] });
+      if (choice !== "share") return choice === "without";
+    }
+    try { await ctx.invite(news, text.split("\n")[0].slice(0, 48)); }
+    catch (e) { toast(t("invite_failed", { names, why: e.message })); return false; }
+    people = await sharing.people(conv, true);
+    follow();
+    return root.isConnected;
+  }
+
   async function send() {
     const text = field.value.trim();
     const ready = pending.filter((a) => !a.name.endsWith("…"));
-    if (!text && !ready.length) return;
+    if ((!text && !ready.length) || inviting) return;
+    inviting = true;
+    try { if (!await bringIn(text)) return; } finally { inviting = false; }
     field.value = "";
     pending = [];
     drawPending();
@@ -208,9 +240,10 @@ export function render(root, conv, ctx) {
     let forSomeone = false;
     if (sharing.isShared(conv)) {
       if (sharing.shared.me) Object.assign(msg, { authorId: sharing.shared.me, authorName: profile()?.name || "" });
-      const named = sharing.mentioned(text, people);
-      if (named.length) msg.mentions = named.map((p) => p.id);
-      forSomeone = !ready.length && sharing.addressed(text, people);
+      const inside = sharing.everyone(conv, people).filter((p) => !p.outside);
+      const named = sharing.reach(sharing.mentioned(text, inside));
+      if (named.length) msg.mentions = named;
+      forSomeone = !ready.length && sharing.addressed(text, inside);
     }
     conv.messages.push(msg);
     suggest();
@@ -296,14 +329,19 @@ export function render(root, conv, ctx) {
   open.set(conv, { busy: () => !!controller, redraw: () => { const at = scroller.scrollTop, stick = atBottom(); draw(); if (!stick) scroller.scrollTop = at; } });
   draw();
   field.focus();
-  if (config.local || !sharing.isShared(conv)) return;
-  field.placeholder = t("message_shared");
-  const who = () => sharing.people(conv, ctx.saved()).then((list) => { people = list; });
-  who();
-  const timer = setInterval(async () => {
-    if (!root.isConnected) { clearInterval(timer); return; }
-    if (document.visibilityState !== "visible" || controller || !ctx.saved()) return;
+  let timer = 0;
+  /** What the others write shows by itself. */
+  function follow() {
+    if (timer || config.local || !sharing.isShared(conv)) return;
+    field.placeholder = t("message_shared");
+    const who = () => sharing.people(conv, ctx.saved()).then((list) => { people = list; });
     if (!people.length) who();
-    if (await ctx.refresh().catch(() => false)) changed(conv);
-  }, REFRESH_MS);
+    timer = setInterval(async () => {
+      if (!root.isConnected) { clearInterval(timer); return; }
+      if (document.visibilityState !== "visible" || controller || !ctx.saved()) return;
+      if (!people.length) who();
+      if (await ctx.refresh().catch(() => false)) changed(conv);
+    }, REFRESH_MS);
+  }
+  follow();
 }

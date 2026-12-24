@@ -315,3 +315,4 @@ button.sent-row { cursor: pointer; }
 /* First launch without a server */
 .first li { margin: 8px 0; }
 .first ul { padding-left: 20px; margin: 0 0 8px; }
+.composer-wrap .invite { max-width: 820px; margin: 0 auto 6px; padding: 0 14px; }
