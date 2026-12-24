@@ -165,6 +165,43 @@ export async function remove(kind, id) {
   return json(`${config.storePath}/entities/${enc(kind)}/${enc(id)}`, { method: "DELETE" });
 }
 
+// Sharing (js/sharing.js) ------------------------------------------------------------------------------------------------
+
+const parsed = (r) => ({ ...r, data: typeof r.data === "string" ? JSON.parse(r.data) : r.data || null });
+const conversationPath = (owner, id) => owner ? `${config.storePath}/shared/${enc(owner)}/conversation/${enc(id)}` : `${config.storePath}/entities/conversation/${enc(id)}`;
+
+/** Who I am for the gateway: {id, name, profile…}. */
+export async function releases() { return json("/app/releases"); }     // administrators: services that have a new version
+export async function me() { return json("/auth/me"); }
+
+/** Writes a conversation, mine ([owner] empty) or shared with me; [base]: the copy it comes from. */
+export async function putConversation(owner, id, data, base) {
+  if (config.local) return localdb.put("conversation", id, data);
+  return json(conversationPath(owner, id) + (base === undefined ? "" : `?base=${base}`), { method: "PUT", body: data });
+}
+/** {data, version}, or {unchanged} when it is still version [known]. */
+export async function conversation(owner, id, known = 0) { return parsed(await json(`${conversationPath(owner, id)}?known=${known}`)); }
+export async function sharedWithMe() { return (await json(`${config.storePath}/shared?metadata_only=1`)).items || []; }
+export async function sharedItem(owner, kind, id) { return parsed(await json(`${config.storePath}/shared/${enc(owner)}/${enc(kind)}/${enc(id)}`)); }
+export async function sharedPeople(owner, kind, id) { return (await json(`${config.storePath}/shared/${enc(owner)}/${enc(kind)}/${enc(id)}/people`)).people || []; }
+export async function sharesMine() { return (await json(`${config.storePath}/shares/mine`)).shares || []; }
+export async function setShare(kind, id, member, on) {
+  return json(`${config.storePath}/shares/${enc(kind)}/${enc(id)}/${enc(member)}`, { method: on ? "PUT" : "DELETE" });
+}
+/** Administrators: everyone with their profile, devices and groups, and the groups: {people, groups}. */
+export async function people() { return json(`${config.storePath}/admin/people`); }
+export async function makeGroup(label) { return json(`${config.storePath}/admin/groups`, { method: "POST", body: { label } }); }
+export async function renameGroup(name, label) { return json(`${config.storePath}/admin/groups/${enc(name)}`, { method: "PUT", body: { label } }); }
+export async function deleteGroup(name) { return json(`${config.storePath}/admin/groups/${enc(name)}`, { method: "DELETE" }); }
+export async function setMember(group, person, on) {
+  return json(`${config.storePath}/admin/groups/${enc(group)}/members/${enc(person)}`, { method: on ? "PUT" : "DELETE" });
+}
+
+/** The people and groups I may write to, and so share with: {contacts, groups}. */
+export async function contacts() { return json(`${config.storePath}/messages/contacts`); }
+export async function mentions() { return (await json(`${config.storePath}/mentions`)).mentions || []; }
+export async function ackMentions(items) { return json(`${config.storePath}/mentions/ack`, { method: "POST", body: { items } }); }
+
 /** Mini-apps the person may see (the store applies profiles, groups and the administrator's choices). */
 export async function miniApps() {
   if (config.local) return [];
@@ -175,7 +212,12 @@ export async function miniApps() {
 /** A file the store keeps (a tool's creation) or one the gateway serves (a path), as a Blob. */
 export async function blob(item) {
   const path = item.url?.startsWith("/") ? item.url : `${config.storePath}/attachments/${enc(item.attachment || "")}`;
-  return (await request(path)).blob();
+  try { return await (await request(path)).blob(); }
+  catch (e) {
+    // Made for someone else of a shared conversation: the store reads it from their account.
+    if (e.status !== 404 || !item.attachment || !item.sharedIn) throw e;
+    return (await request(`${conversationPath(item.sharedIn.owner, item.sharedIn.id)}/attachments/${enc(item.attachment)}`)).blob();
+  }
 }
 
 /** Writes a file in the store (an attachment the account owns). */
