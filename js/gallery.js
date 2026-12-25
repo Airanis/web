@@ -1,0 +1,233 @@
+// Files as thumbnails or as a list (library, creations, vault), and the picker that attaches one of them to a message.
+// A thumbnail is made in the browser from the file itself, when its cell comes on screen, and kept in memory only: the
+// vault's are dropped when it closes, nothing decrypted is stored.
+
+import { h, icon, iconButton, clear, toast, dialog, ago } from "./ui.js";
+import { config, t } from "./config.js";
+import * as api from "./api.js";
+import { saveBlob } from "./files.js";
+
+const SIDE = 360;                          // of a thumbnail, in pixels
+const MAX_IMAGE = 20 * 1024 * 1024;        // heavier: its type only
+const MAX_TEXT = 512 * 1024;
+const PAGE = 90;                           // cells shown before "show more"
+const AT_ONCE = 3;                         // files read at the same time
+const KEPT = 300;
+
+const TEXT = /^(text\/|application\/(json|xml|x-yaml|toml))/;
+const TEXT_NAME = /\.(txt|md|csv|tsv|json|ya?ml|toml|xml|srt|vtt|log|ini|py|js|sh|css)$/i;
+
+const unit = (en, fr) => config.lang === "fr" ? fr : en;
+const fileSize = (n) => n > 1e6 ? `${(n / 1e6).toFixed(1)} ${unit("MB", "Mo")}` : n > 1e3 ? `${Math.round(n / 1e3)} ${unit("kB", "ko")}` : `${n} ${unit("B", "o")}`;
+const when = (at) => at ? ago(at * (at < 1e12 ? 1000 : 1), config.lang) : "";
+const extension = (name) => (/\.([A-Za-z0-9]{1,5})$/.exec(name || "")?.[1] || "").toUpperCase();
+const isImage = (f) => String(f.type).startsWith("image/");
+
+// Thumbnails ---------------------------------------------------------------------------------------------------------
+
+const thumbs = new Map();                  // key -> Promise<{url} | {text} | null>
+const waiting = [];
+let running = 0, vaultEpoch = 0;
+
+/** The vault's thumbnails are forgotten (it closed). */
+export function forgetVault() {
+  vaultEpoch++;
+  for (const [k, p] of thumbs) if (k.startsWith("vault:")) { thumbs.delete(k); p.then((x) => { if (x?.url) URL.revokeObjectURL(x.url); }); }
+}
+
+function queued(job) {
+  return new Promise((resolve) => { waiting.push(() => job().catch(() => null).then(resolve)); next(); });
+}
+function next() {
+  if (running >= AT_ONCE || !waiting.length) return;
+  running++;
+  waiting.shift()().finally(() => { running--; next(); });
+}
+
+async function make(f) {
+  if (isImage(f)) {
+    const b = await f.load();
+    const bitmap = await createImageBitmap(b);
+    const scale = Math.min(1, SIDE / Math.min(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    return { url: URL.createObjectURL(await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.82))) };
+  }
+  const text = (await (await f.load()).slice(0, 4000).text()).trim();
+  return text ? { text: text.slice(0, 700) } : null;
+}
+
+/** Whether something of the file can be shown small (a picture, the first lines of a text). */
+function drawable(f) {
+  if (isImage(f)) return (f.size || 0) <= MAX_IMAGE;
+  return (TEXT.test(f.type) || TEXT_NAME.test(f.name)) && (f.size || 0) <= MAX_TEXT;
+}
+
+function thumbOf(f) {
+  if (!thumbs.has(f.key)) {
+    const epoch = vaultEpoch, vault = f.key.startsWith("vault:");
+    const p = queued(async () => {
+      if (vault && epoch !== vaultEpoch) return null;
+      const x = await make(f);
+      if (vault && epoch !== vaultEpoch) { if (x?.url) URL.revokeObjectURL(x.url); return null; }
+      return x;
+    });
+    thumbs.set(f.key, p);
+    p.then((x) => { if (!x && thumbs.get(f.key) === p) thumbs.delete(f.key); });      // tried again next time
+    if (thumbs.size > KEPT) {
+      const [old, made] = thumbs.entries().next().value;
+      thumbs.delete(old); made.then((x) => { if (x?.url) URL.revokeObjectURL(x.url); });
+    }
+  }
+  return thumbs.get(f.key);
+}
+
+const seen = new WeakMap();                // cell's picture -> its file
+const observer = new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting) {
+    observer.unobserve(e.target);
+    const f = seen.get(e.target);
+    thumbOf(f).then((x) => {
+      if (!x) return;
+      if (x.url) e.target.replaceChildren(h("img", { src: x.url, alt: "" }));
+      else e.target.replaceChildren(h("span", { class: "thumb-text", text: x.text }));
+    });
+  }
+}, { rootMargin: "200px" });
+
+function thumb(f) {
+  const type = String(f.type);
+  const el = h("span", { class: "thumb" }, icon(isImage(f) ? "image" : type.startsWith("video/") ? "play" : type.startsWith("audio/") ? "sound" : "file"),
+    extension(f.name) ? h("span", { class: "thumb-type", text: extension(f.name) }) : null);
+  if (drawable(f)) { seen.set(el, f); observer.observe(el); }
+  return el;
+}
+
+// Gallery and list -----------------------------------------------------------------------------------------------------
+
+const VIEW = "airanis.filesView";
+const asList = () => localStorage.getItem(VIEW) === "list";
+
+/** The button that goes from thumbnails to a list and back (remembered in this browser). */
+export function viewButton(redraw) {
+  const list = asList();
+  return iconButton(list ? "apps" : "menu", t(list ? "as_gallery" : "as_list"), () => { localStorage.setItem(VIEW, list ? "gallery" : "list"); redraw(); });
+}
+
+/** A picture opens large, anything else is downloaded. */
+async function show(f) {
+  try {
+    const b = await f.load();
+    if (!isImage(f)) { saveBlob(b, f.name); return; }
+    const url = URL.createObjectURL(b);
+    await dialog({ title: f.name, body: h("img", { class: "large", src: url, alt: f.name }), buttons: [
+      { label: t("download"), kind: "secondary", value: async () => { saveBlob(b, f.name); } }, { label: t("ok"), result: true }] });
+    URL.revokeObjectURL(url);
+  } catch (e) { toast(`${t("unavailable")} (${e.message})`); }
+}
+
+/**
+ * [files]: {key, name, type, size, at, sub, load() -> Blob, actions: [buttons]}. With [picked] (a Map key -> file), a
+ * touch chooses instead of opening, and [onpick] is told.
+ */
+export function fileView(files, { picked = null, onpick = null } = {}) {
+  const root = h("div");
+  let shown = PAGE;
+  const list = !picked && asList();
+  const draw = () => {
+    clear(root);
+    const some = files.slice(0, shown);
+    const touch = (f, el) => {
+      if (!picked) { show(f); return; }
+      if (picked.has(f.key)) picked.delete(f.key); else picked.set(f.key, f);
+      el.classList.toggle("on", picked.has(f.key)); el.setAttribute("aria-pressed", String(picked.has(f.key)));
+      onpick?.();
+    };
+    const sub = (f) => [f.sub, fileSize(f.size || 0), when(f.at)].filter(Boolean).join(" · ");
+    if (list) root.append(h("div", { class: "card list" }, some.map((f) => h("div", { class: "item" },
+      icon(isImage(f) ? "image" : "file"), h("button", { class: "item-text", onclick: () => show(f) }, h("span", { class: "item-title", text: f.name }), h("span", { class: "item-sub", text: sub(f) })),
+      h("span", { class: "item-actions" }, f.actions || [])))));
+    else root.append(h("div", { class: "gallery files" }, some.map((f) => {
+      const b = h("button", { class: `cell-open ${picked?.has(f.key) ? "on" : ""}`, title: `${f.name}\n${sub(f)}`, "aria-label": f.name,
+        "aria-pressed": picked ? String(picked.has(f.key)) : null, onclick: () => touch(f, b) }, thumb(f), h("span", { class: "caption", text: f.name }));
+      return h("div", { class: "cell" }, b, f.actions?.length && !picked ? h("div", { class: "cell-actions" }, f.actions) : null);
+    })));
+    if (files.length > shown) root.append(h("div", { class: "row", style: { marginTop: "12px" } },
+      h("button", { class: "btn secondary", text: t("show_more", { n: files.length - shown }), onclick: () => { shown += PAGE; draw(); } })));
+  };
+  draw();
+  return root;
+}
+
+// The person's files, in one shape ----------------------------------------------------------------------------------
+
+const live = (records) => records.filter((r) => !r.deleted && r.data?.id).map((r) => r.data);
+const recent = (files) => files.sort((a, b) => (b.at || 0) - (a.at || 0));
+
+export const fromDocument = (d) => ({ key: `doc:${d.id}`, id: d.id, name: d.name || "", type: d.mime || "", size: d.size || 0, at: d.createdAt || 0,
+  load: () => api.blob({ attachment: d.id }) });
+export const fromCreation = (c) => ({ key: `creation:${c.id}`, id: c.id, name: c.filename || c.title || "", type: c.type || "", size: c.size || 0, at: c.createdAt || 0,
+  sub: c.title && c.title !== c.filename ? c.title : "", load: () => api.blob(c) });
+export const fromVault = (v) => ({ key: `vault:${v.id}`, id: v.id, name: v.name || "", type: v.type || "", size: v.size || 0, at: v.at || 0, sub: v.source || "",
+  load: () => api.vault.get(v.id) });
+
+// Picking for a message ----------------------------------------------------------------------------------------------
+
+/** Files of the library, the creations or the vault, chosen for a message: File objects ([] when cancelled). */
+export async function choose(from = "documents") {
+  const picked = new Map();
+  const tabs = h("div", { class: "chips", style: { marginBottom: "12px" } }), holder = h("div", { class: "picker" });
+  let tab = from, turn = 0, okButton = null;
+  const count = () => { okButton ||= holder.closest(".dialog")?.querySelector("footer .btn:last-child"); if (okButton) { okButton.disabled = !picked.size; okButton.textContent = picked.size ? t("attach_n", { n: picked.size }) : t("attach_do"); } };
+  const put = (files) => { clear(holder).append(files.length ? fileView(recent(files), { picked, onpick: count }) : h("p", { class: "muted", text: t("empty") })); };
+  async function draw() {
+    const mine = ++turn;
+    clear(tabs).append(...[["documents", t("documents")], ["creations", t("creations")], ["vault", t("vault")]].map(([k, label]) =>
+      h("button", { class: `chip ${k === tab ? "on" : ""}`, text: label, onclick: () => { tab = k; draw(); } })));
+    clear(holder).append(h("span", { class: "spinner" }));
+    try {
+      if (tab === "vault") {
+        const s = await api.vault.state();
+        if (mine !== turn) return;
+        if (!s.exists) { clear(holder).append(h("p", { class: "muted", text: t("vault_none") })); return; }
+        if (!api.vaultOpen()) { locked(); return; }
+        const items = await api.vault.list();
+        if (mine !== turn) return;
+        put(items.map(fromVault));
+        holder.prepend(h("p", { class: "caption", text: t("vault_attach_hint") }));
+      } else {
+        const files = tab === "creations" ? live(await api.list("creation")).map(fromCreation) : live(await api.list("library")).map(fromDocument);
+        if (mine === turn) put(files);
+      }
+    } catch (e) { if (mine === turn) clear(holder).append(h("p", { class: "muted", text: `${t("unavailable")} (${e.message})` })); }
+  }
+  function locked() {
+    const code = h("input", { class: "field", type: "password", autocomplete: "current-password", "aria-label": t("vault_code"), placeholder: t("vault_code"),
+      onkeydown: (e) => { if (e.key === "Enter") open(); } });
+    const open = async () => { try { await api.vault.open(code.value); draw(); } catch (e) { toast(e.status === 403 || e.status === 401 ? t("vault_wrong") : e.message); } };
+    clear(holder).append(h("div", { class: "row" }, code, h("button", { class: "btn", text: t("vault_open"), onclick: open })));
+    code.focus();
+  }
+  const asked = dialog({ title: t("attach_from_mine"), body: h("div", {}, tabs, holder), buttons: [
+    { label: t("cancel"), kind: "secondary", result: null }, { label: t("attach_do"), result: true }] });
+  count(); draw();
+  if (!await asked) return [];
+  const out = [];
+  for (const f of picked.values()) {
+    try { out.push(new File([await f.load()], f.name || "file", { type: f.type })); }
+    catch (e) { toast(t("file_failed", { name: f.name })); }
+  }
+  return out;
+}
+
+/** Where a file to attach comes from: "device", "documents", "vault", or null. */
+export function whereFrom() {
+  let d;
+  const line = (k, name, label) => h("button", { class: "item", onclick: () => d.close(k) }, icon(name), h("span", { class: "item-text", text: label }));
+  d = dialog({ title: t("attach"), body: h("div", {}, line("device", "attach", t("from_device")), line("documents", "library", t("from_library")), line("vault", "lock", t("from_vault"))) });
+  return d;
+}

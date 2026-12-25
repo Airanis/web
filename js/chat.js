@@ -8,6 +8,7 @@ import * as api from "./api.js";
 import { mdElement } from "./md.js";
 import { widget } from "./widgets.js";
 import { attachment, pick } from "./files.js";
+import { choose, whereFrom } from "./gallery.js";
 import { prefs, location } from "./prefs.js";
 import * as sentView from "./sent.js";
 import * as sharing from "./sharing.js";
@@ -88,7 +89,10 @@ export function render(root, conv, ctx) {
   let people = [];         // the others in a shared conversation
   let announced = "";      // those inviteEl names
   let inviting = false;
-  const attachBtn = iconButton("attach", t("attach"), async () => add(await pick()));
+  const attachBtn = iconButton("attach", t("attach"), async () => {
+    const from = config.local ? "device" : await whereFrom();          // without a server: no library here
+    if (from) add(from === "device" ? await pick() : await choose(from));
+  });
   const composer = h("div", { class: "composer-wrap" }, chipsEl, namesEl, inviteEl, h("div", { class: "composer" }, attachBtn, field, sendBtn));
   const home = h("div", { class: "home" }, h("h2", { text: local(config.welcome) || config.name }),
     conv.projectId && ctx.projects.get(conv.projectId) ? h("p", { class: "muted", text: t("in_project", { name: ctx.projects.get(conv.projectId).name }) }) : null);

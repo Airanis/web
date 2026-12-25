@@ -25,7 +25,8 @@ Apache-2.0. Part of [Airanis](https://github.com/airanis).
   store's (kind `conversation`), the same as on the phone; a project's conversation keeps its memory and instructions.
   **Attachments** (button, drag and drop, paste): pictures go to the model; text files, and the text the harness reads
   in a PDF or an office document (`POST /extract`), go with the message as `<document>` blocks; long texts, sounds,
-  videos and scanned PDFs go whole to the tools. The model, personal instructions, deep thinking and the position
+  videos and scanned PDFs go whole to the tools. The button also takes a file of the library, the creations or the
+  vault. The model, personal instructions, deep thinking and the position
   (the browser's, or a usual place) are chosen in Settings.
 - **Projects**: their conversations, sub-projects, library; created and edited here (name, instructions, parent,
   colour, deep thinking, pinned, archived).
@@ -36,7 +37,8 @@ Apache-2.0. Part of [Airanis](https://github.com/airanis).
 - **People** (Settings, administrators only): who has signed in, their profile, groups and devices; groups to share with
   are made, renamed and filled here.
 - **Library**: documents read into memory (their passages indexed in the project's or the chat memory, so the
-  assistant finds them), the creations of the tools, and the **vault** (encrypted files, opened with a code).
+  assistant finds them), the creations of the tools, and the **vault** (encrypted files, opened with a code). Shown as thumbnails (pictures, the
+  first lines of a text; other files by their type) or as a list (`js/gallery.js`).
 - **Tasks** (by category, folded, a colour each, checklists), **notes** (saved while typing) and the **calendar**
   (four weeks, repeating events expanded by the harness, events added and edited).
 - **Mini-apps**: those described without code (`config.blocks`): blocks filled by a tool or a question, kept in the

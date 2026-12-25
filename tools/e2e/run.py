@@ -164,6 +164,52 @@ def scenario(browser, errors, people):
     assert noemie.locator(".chip", has_text="People").count() == 0, "administrators only"
 
 
+    files(browser, person, shot, say, shows)
+
+
+def files(browser, person, shot, say, shows):
+    """Thumbnails of the library, the creations and the vault; one of them attached to a message."""
+    g = person("dora", "Dora")
+    auth = {"Authorization": "Bearer " + token("dora", "Dora")}
+    def put(path, data, kind="application/json", name=""):
+        urllib.request.urlopen(urllib.request.Request(f"{site}/api/store/{path}", method="PUT", data=data, headers={**auth, "Content-Type": kind, **({"X-Airanis-Filename": name} if name else {})}))
+    picture = base64.b64decode(g.evaluate("""() => { const c = document.createElement('canvas'); c.width = 800; c.height = 500; const x = c.getContext('2d');
+        x.fillStyle = '#3a7'; x.fillRect(0, 0, 800, 500); x.fillStyle = '#fc3'; x.fillRect(250, 100, 300, 300); return c.toDataURL('image/png').split(',')[1]; }"""))
+    put("attachments/pic-1", picture, "image/png", "garden.png")
+    now = int(time.time() * 1000)
+    put("entities/creation/c1", json.dumps({"id": "c1", "title": "A garden", "filename": "garden.png", "type": "image/png", "size": len(picture), "attachment": "pic-1", "createdAt": now}).encode())
+    for i, (name, kind, text) in enumerate([("recipe.txt", "text/plain", "Apple pie: four apples, butter, sugar."), ("house.pdf", "application/pdf", "%PDF-1.4 nothing")]):
+        put(f"attachments/d{i}", text.encode(), kind, name)
+        put(f"entities/library/d{i}", json.dumps({"id": f"d{i}", "name": name, "mime": kind, "size": len(text), "passages": 1, "projectId": None, "createdAt": now + i}).encode())
+    g.goto(site + "/#/library/documents"); g.reload()
+    expect(g.locator(".thumb-text")).to_contain_text("Apple pie"); expect(g.locator(".cell")).to_have_count(2)
+    expect(g.locator(".thumb-type", has_text="PDF")).to_be_visible(); shot(g, "12-library")
+    g.locator('button[title="Show as a list"]').click(); expect(g.locator(".item", has_text="recipe.txt")).to_be_visible(); expect(g.locator(".cell")).to_have_count(0)
+    g.locator('button[title="Show as thumbnails"]').click()
+    g.locator(".chip", has_text="Creations").click(); expect(g.locator(".thumb img")).to_be_visible(); shot(g, "13-creations")
+    g.locator(".cell-open").click(); expect(g.locator("img.large")).to_be_visible(); g.get_by_role("button", name="OK").click()
+    g.locator(".chip", has_text="Vault").click()
+    g.locator("input[type=password]").fill("abcd1234"); g.get_by_role("button", name="Create the vault").click(); g.get_by_role("button", name="OK").click()
+    expect(g.get_by_role("button", name="Close the vault")).to_be_visible()
+    g.locator(".chip", has_text="Creations").click(); g.locator('button[title="Put in the vault"]').click(); g.wait_for_timeout(500)
+    g.locator(".chip", has_text="Vault").click(); expect(g.locator(".thumb img")).to_be_visible(); shot(g, "14-vault")
+    g.get_by_role("button", name="Close the vault").click(); expect(g.locator("input[type=password]")).to_be_visible(); expect(g.locator(".thumb")).to_have_count(0)
+
+    new_chat(g, site)
+    attach = g.locator('.composer button[title="Attach a file"]')
+    attach.click(); shot(g, "15-attach"); g.get_by_role("button", name="From the library").click()
+    pick, ok = g.locator(".dialog"), g.locator(".dialog footer .btn").last
+    expect(ok).to_be_disabled(); pick.locator(".cell-open", has_text="recipe.txt").click(); expect(ok).to_have_text("Attach (1)"); ok.click()
+    expect(g.locator(".chip.attachment")).to_have_text("recipe.txt×")
+    attach.click(); g.get_by_role("button", name="From the vault").click()
+    pick.locator("input[type=password]").fill("abcd1234"); pick.get_by_role("button", name="Open").click()
+    pick.locator(".cell-open", has_text="garden.png").click(); expect(pick.locator(".thumb img")).to_be_visible(); shot(g, "16-pick-vault"); ok.click()
+    expect(g.locator(".chip.attachment")).to_have_count(2); g.wait_for_timeout(300)
+    say(g, "What is this?"); shows(g, "Answer")
+    sent = asked()[-1]
+    assert "Apple pie" in sent["messages"][-1]["content"] and len(sent["images"]) == 1, "both files reach the assistant"
+
+
 stand = subprocess.Popen([sys.executable, "-B", str(pathlib.Path(o.store) / "tools/stand.py"), "--port", str(o.port), "--web", str(HERE)])
 errors, people, failed = [], {}, None
 try:
@@ -181,4 +227,4 @@ finally:
     stand.terminate(); stand.wait()
 if failed or errors:
     print("FAILED", failed or "", *errors, sep="\n"); sys.exit(1)
-print("OK: sharing, mentions, groups, 4 people. Captures in", out)
+print("OK: sharing, mentions, groups, files, 5 people. Captures in", out)
