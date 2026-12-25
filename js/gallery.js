@@ -2,7 +2,7 @@
 // A thumbnail is made in the browser from the file itself, when its cell comes on screen, and kept in memory only: the
 // vault's are dropped when it closes, nothing decrypted is stored.
 
-import { h, icon, iconButton, clear, toast, dialog, ago } from "./ui.js";
+import { h, icon, iconButton, clear, toast, dialog, showImage, ago } from "./ui.js";
 import { config, t } from "./config.js";
 import * as api from "./api.js";
 import { saveBlob } from "./files.js";
@@ -124,8 +124,7 @@ async function show(f) {
     const b = await f.load();
     if (!isImage(f)) { saveBlob(b, f.name); return; }
     const url = URL.createObjectURL(b);
-    await dialog({ title: f.name, body: h("img", { class: "large", src: url, alt: f.name }), buttons: [
-      { label: t("download"), kind: "secondary", value: async () => { saveBlob(b, f.name); } }, { label: t("ok"), result: true }] });
+    await showImage(url, { alt: f.name, buttons: [iconButton("download", t("download"), () => saveBlob(b, f.name))] });
     URL.revokeObjectURL(url);
   } catch (e) { toast(`${t("unavailable")} (${e.message})`); }
 }

@@ -108,6 +108,66 @@ export function dialog({ title = "", body, buttons = [] }) {
   return promise;
 }
 
+/**
+ * A picture over the whole page, to zoom: pinch or wheel (up to 5×), double tap (2.5× where touched, again to fit), drag
+ * when zoomed. A tap or Escape closes it. [buttons]: shown in the corner. Resolves once closed.
+ */
+export function showImage(src, { alt = "", buttons = [] } = {}) {
+  if (!src) return Promise.resolve();
+  return new Promise((resolve) => {
+    const MAX = 5, DOUBLE = 2.5, SLOP = 8;
+    let k = 1, x = 0, y = 0, moved = false, tap = 0;
+    const fingers = new Map();
+    const img = h("img", { src, alt, draggable: "false" });
+    const back = h("div", { class: "image-full", role: "dialog", "aria-modal": "true", "aria-label": alt }, img,
+      buttons.length ? h("div", { class: "image-tools" }, buttons) : null);
+    const close = () => { clearTimeout(tap); back.remove(); document.removeEventListener("keydown", key); resolve(); };
+    const key = (e) => { if (e.key === "Escape") close(); };
+    const place = () => {
+      // Never an empty edge once zoomed: the drawn picture (object-fit: contain) covers the page or stays centred.
+      const W = img.clientWidth, H = img.clientHeight, fit = Math.min(W / (img.naturalWidth || W), H / (img.naturalHeight || H));
+      const mx = Math.max(0, ((img.naturalWidth || W) * fit * k - back.clientWidth) / 2), my = Math.max(0, ((img.naturalHeight || H) * fit * k - back.clientHeight) / 2);
+      x = Math.min(mx, Math.max(-mx, x)); y = Math.min(my, Math.max(-my, y));
+      img.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+      back.classList.toggle("zoomed", k > 1);
+    };
+    const zoom = (to, cx, cy) => {        // the point under (cx, cy) stays under it
+      const r = back.getBoundingClientRect(), px = cx - r.left - r.width / 2, py = cy - r.top - r.height / 2;
+      const next = Math.min(MAX, Math.max(1, to)), f = next / k;
+      x = px - (px - x) * f; y = py - (py - y) * f; k = next;
+      place();
+    };
+    const span = () => {
+      const [a, b] = [...fingers.values()];
+      return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    };
+    back.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".image-tools")) return;
+      if (!fingers.size) moved = false; else moved = true;
+      if (fingers.size < 2) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+      back.setPointerCapture(e.pointerId);
+    });
+    back.addEventListener("pointermove", (e) => {
+      const p = fingers.get(e.pointerId);
+      if (!p) return;
+      const before = fingers.size === 2 ? span() : null, dx = e.clientX - p.x, dy = e.clientY - p.y;
+      if (!moved && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < SLOP) return;
+      moved = true; p.x = e.clientX; p.y = e.clientY;
+      if (before) { const now = span(); x += now.x - before.x; y += now.y - before.y; zoom(k * now.d / before.d, now.x, now.y); }
+      else if (k > 1) { x += dx; y += dy; place(); }
+    });
+    back.addEventListener("pointerup", (e) => {
+      if (!fingers.delete(e.pointerId) || moved || fingers.size || e.button) return;
+      if (tap) { clearTimeout(tap); tap = 0; zoom(k > 1 ? 1 : DOUBLE, e.clientX, e.clientY); }
+      else tap = setTimeout(close, 280);
+    });
+    back.addEventListener("pointercancel", (e) => fingers.delete(e.pointerId));
+    back.addEventListener("wheel", (e) => { e.preventDefault(); zoom(k * Math.exp(-e.deltaY / 400), e.clientX, e.clientY); }, { passive: false });
+    document.addEventListener("keydown", key);
+    document.body.append(back);
+  });
+}
+
 /** "5 minutes ago". */
 export function ago(ms, lang) {
   const s = Math.round((ms - Date.now()) / 1000);
