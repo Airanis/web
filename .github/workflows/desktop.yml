@@ -90,6 +90,7 @@ jobs:
           merge-multiple: true
           path: packages
       - run: |
+          (cd desktop && npm sbom --package-lock-only --sbom-format cyclonedx) > packages/airanis-desktop-sbom.cdx.json
           (cd packages && sha256sum airanis-desktop-* > SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" packages/* --title "Airanis on the computer ${GITHUB_REF_NAME#desktop-v} (trial)" --notes-file desktop/notes.md --prerelease --verify-tag
         env:
