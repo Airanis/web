@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Commands in a real browser: "/" lists the tools, the one chosen gets the text and the right file, without the model.
+
+  tools/e2e/commands.py [--store ../store] [--chrome path/to/chrome] [--out captures/]
+
+The harness's /commands and /chat are played here with the shapes its own tests check.
+"""
+import argparse, base64, json, pathlib, subprocess, sys, time, urllib.request
+from playwright.sync_api import expect, sync_playwright
+
+HERE = pathlib.Path(__file__).resolve().parent.parent.parent
+a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+a.add_argument("--store", default=str(HERE.parent / "store"))
+a.add_argument("--chrome", default=None)
+a.add_argument("--out", default="e2e-out")
+a.add_argument("--port", type=int, default=18941)
+o = a.parse_args()
+out = pathlib.Path(o.out); out.mkdir(parents=True, exist_ok=True)
+site = f"http://127.0.0.1:{o.port}"
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+
+
+def b64(x): return base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip("=")
+def command(ident, title, text=None, needs=(), takes=(), options=(), confirm=False):
+    return {"id": ident, "name": ident.split(".")[1].replace("_", "-"), "title": title, "description": title, "group": ident.split(".")[0].title(), "confirm": confirm,
+            "text": {"name": text, "description": f"The {text}", "required": True, "type": "string"} if text else None, "needs": list(needs), "takes": list(takes or needs),
+            "options": [{"name": n, "description": n, "required": False, "type": "integer"} for n in options]}
+
+
+COMMANDS = [command("studio.edit_image", "Changes a picture", "instruction", ["image"], options=["strength"]), command("studio.enlarge", "Larger picture", needs=["image"]),
+            command("weather.get_weather", "The weather", "city", options=["days"]), command("sounds.transcribe", "Writes down a sound", needs=["sound"]),
+            command("lists.clear", "Empties the list", confirm=True)]
+
+
+def scenario(browser, errors):
+    c = browser.new_context(service_workers="block", viewport={"width": 1100, "height": 800})
+    token = f"{b64({'alg': 'none'})}.{b64({'sub': 'noemie', 'groups': [], 'preferred_username': 'noemie', 'name': 'Noémie', 'exp': int(time.time()) + 9000})}.x"
+    c.add_cookies([{"name": "stand-session", "value": token, "url": site}])
+    asked = []
+
+    def chat(route):
+        body = route.request.post_data_json
+        asked.append(body)
+        events = [{"message": {"content": f"Done {len(asked)}."}}]
+        if body.get("command", "").startswith("studio."):
+            events.insert(0, {"creation": {"id": f"made-{len(asked)}", "title": f"Picture {len(asked)}", "filename": "p.png", "type": "image/png", "size": len(PNG), "attachment": "x"}})
+        route.fulfill(content_type="application/x-ndjson", body="".join(json.dumps(e) + "\n" for e in [*events, {"done": True}]))
+    c.route("**/api/harness/commands", lambda r: r.fulfill(json={"items": COMMANDS}))
+    c.route("**/api/harness/chat", chat)
+    c.route("**/attachments/x", lambda r: r.fulfill(body=PNG, content_type="image/png"))
+    g = c.new_page(); g.set_default_timeout(8000)
+    g.on("pageerror", lambda e: errors.append(str(e)))
+    g.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    g.goto(site + "/")
+    field, menu, hint = g.locator(".composer textarea"), g.locator(".command"), g.locator(".composer-wrap .expected")
+    shows = lambda text: expect(g.locator(".messages")).to_contain_text(text)
+
+    # The menu: by letters, by title, with the keyboard.
+    field.click(); field.press_sequentially("/")
+    expect(menu).to_have_count(5); g.screenshot(path=str(out / "commands-all.png"))
+    field.press_sequentially("e"); expect(menu.first).to_contain_text("/edit-image")
+    field.press("ArrowDown"); expect(menu.nth(1)).to_have_class("command on"); field.press("ArrowUp")
+    field.press("Enter"); expect(field).to_have_value("/edit-image "); expect(menu).to_have_count(0)
+    expect(hint).to_contain_text("The instruction"); expect(hint).to_contain_text("strength="); expect(hint).to_contain_text("To attach: a picture")
+    assert asked == [], "choosing sends nothing"
+    # The picture of the message, then the one just made (by its id), and answering again.
+    g.evaluate("""(d) => { const b = Uint8Array.from(atob(d), (c) => c.charCodeAt(0)); const t = new DataTransfer(); t.items.add(new File([b], 'garden.png', { type: 'image/png' }));
+        document.querySelector('.composer textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true })); }""", base64.b64encode(PNG).decode())
+    expect(g.locator(".chip.attachment")).to_have_text("garden.png×")
+    field.press_sequentially("remove the pole strength=8"); field.press("Enter"); shows("Done 1.")
+    b = asked[-1]
+    assert b["command"] == "studio.edit_image" and len(b["images"]) == 1 and b["creations"] == [] and b["messages"][-1]["content"] == "/edit-image remove the pole strength=8", b
+    field.press_sequentially("/enlarge "); expect(hint).to_contain_text("Will work on: Picture 1"); g.screenshot(path=str(out / "commands-hint.png"))
+    field.press("Enter"); shows("Done 2.")
+    assert asked[-1]["creations"] == ["made-1"] and "images" not in asked[-1], asked[-1]
+    g.locator('button[title*="gain"], button[title*="egenerate"]').last.click(); shows("Done 3.")
+    assert asked[-1]["command"] == "studio.enlarge" and asked[-1]["creations"] == ["made-1"], asked[-1]
+    # A tool without files; a sound that is not there; a tool that asks first; what is no command goes to the assistant.
+    field.press_sequentially("/get-weather Lyon"); field.press("Enter"); shows("Done 4.")
+    assert asked[-1]["command"] == "weather.get_weather" and asked[-1]["creations"] == []
+    field.press_sequentially("/transcribe "); expect(hint).to_contain_text("To attach: a sound"); field.fill("")
+    field.press_sequentially("/clear "); field.press("Enter"); expect(g.locator(".dialog")).to_contain_text("Empties the list")
+    g.get_by_role("button", name="Cancel").click(); assert len(asked) == 4
+    expect(field).to_have_value("/clear "); field.press("Enter"); g.get_by_role("button", name="Run").click(); shows("Done 5.")
+    field.press_sequentially("/etc/hosts is what?"); field.press("Enter"); shows("Done 6.")
+    assert "command" not in asked[-1]
+    # A text file reaches the tool whole.
+    field.press_sequentially("/get-weather ")
+    g.evaluate("""() => { const t = new DataTransfer(); t.items.add(new File(['Lyon'], 'town.txt', { type: 'text/plain' }));
+        document.querySelector('.composer textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true })); }""")
+    expect(g.locator(".chip.attachment")).to_have_text("town.txt×"); field.press("Enter"); shows("Done 7.")
+    assert [f["name"] for f in asked[-1]["files"]] == ["town.txt"] and "Lyon" in asked[-1]["messages"][-1]["content"]
+
+
+stand = subprocess.Popen([sys.executable, "-B", str(pathlib.Path(o.store) / "tools/stand.py"), "--port", str(o.port), "--web", str(HERE)])
+errors, failed = [], None
+try:
+    for _ in range(100):
+        try: urllib.request.urlopen(site + "/stand/asked"); break
+        except OSError: time.sleep(.1)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=o.chrome)
+        try: scenario(browser, errors)
+        except Exception as e: failed = repr(e)
+        if failed and browser.contexts: browser.contexts[0].pages[0].screenshot(path=str(out / "failed-commands.png"))
+        browser.close()
+finally:
+    stand.terminate(); stand.wait()
+if failed or errors: print("FAILED", failed or "", *errors, sep="\n"); sys.exit(1)
+print("OK")

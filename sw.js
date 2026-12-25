@@ -6,9 +6,9 @@
 // Change the version with the files: the old copies are then dropped. Named after the worker's folder too: two copies
 // of the app on one site (the server's, and local mode's under /local/) keep their own caches.
 const PREFIX = "airanis-web-";
-const CACHE = `${PREFIX}v22-${self.registration.scope}`;
+const CACHE = `${PREFIX}v23-${self.registration.scope}`;
 const SHELL = ["./", "index.html", "css/app.css", "js/app.js", "js/ui.js", "js/config.js", "js/auth.js", "js/api.js", "js/md.js",
-  "js/widgets.js", "js/miniapp.js", "js/chat.js", "js/views.js", "js/files.js", "js/gallery.js", "js/local.js", "js/prefs.js", "js/push.js",
+  "js/widgets.js", "js/miniapp.js", "js/chat.js", "js/commands.js", "js/views.js", "js/files.js", "js/gallery.js", "js/local.js", "js/prefs.js", "js/push.js",
   "js/sharing.js", "js/anonymize.js", "js/localdb.js", "js/localcal.js", "js/localharness.js", "js/sent.js", "js/localviews.js", "js/import.js", "js/connections.js", "js/mcp.js", "js/run.js", "run.html", "js/server.js", "anonymize/rules.json",
   "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "config.json"];
 

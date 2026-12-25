@@ -7,11 +7,12 @@ import { profile } from "./auth.js";
 import * as api from "./api.js";
 import { mdElement } from "./md.js";
 import { widget } from "./widgets.js";
-import { attachment, pick } from "./files.js";
+import { attachment, pick, whole } from "./files.js";
 import { choose, whereFrom } from "./gallery.js";
 import { prefs, location } from "./prefs.js";
 import * as sentView from "./sent.js";
 import * as sharing from "./sharing.js";
+import * as commands from "./commands.js";
 
 const REFRESH_MS = 8000;             // a shared conversation on screen: how often what the others wrote is looked for
 const open = new WeakMap();          // conversation on screen -> {busy(), redraw()}
@@ -85,6 +86,9 @@ export function render(root, conv, ctx) {
   let pending = [];        // attachments of the next message: {name, image?, document?, file?, original?}
   const chipsEl = h("div", { class: "attachments" });
   const namesEl = h("div", { class: "attachments", hidden: true });       // whom "@…" may mean
+  const commandsEl = h("div", { class: "commands", role: "listbox", id: "commands", "aria-label": t("commands"), hidden: true });     // what "/…" may mean
+  const commandEl = h("p", { class: "caption expected", hidden: true });    // what the command written expects
+  let chosen = 0;          // the line of commandsEl the keyboard is on
   const inviteEl = h("p", { class: "caption invite", hidden: true });     // whom sending would bring in
   let people = [];         // the others in a shared conversation
   let announced = "";      // those inviteEl names
@@ -93,7 +97,7 @@ export function render(root, conv, ctx) {
     const from = config.local ? "device" : await whereFrom();          // without a server: no library here
     if (from) add(from === "device" ? await pick() : await choose(from));
   });
-  const composer = h("div", { class: "composer-wrap" }, chipsEl, namesEl, inviteEl, h("div", { class: "composer" }, attachBtn, field, sendBtn));
+  const composer = h("div", { class: "composer-wrap" }, chipsEl, commandsEl, commandEl, namesEl, inviteEl, h("div", { class: "composer" }, attachBtn, field, sendBtn));
   const home = h("div", { class: "home" }, h("h2", { text: local(config.welcome) || config.name }),
     conv.projectId && ctx.projects.get(conv.projectId) ? h("p", { class: "muted", text: t("in_project", { name: ctx.projects.get(conv.projectId).name }) }) : null);
   const aboutBar = h("div", { class: "about-bar" });
@@ -106,13 +110,14 @@ export function render(root, conv, ctx) {
     chipsEl.hidden = !pending.length;
     pending.forEach((a, i) => chipsEl.append(h("span", { class: "chip attachment" }, a.name,
       h("button", { class: "x", title: t("delete"), "aria-label": t("delete"), text: "×", onclick: () => { pending.splice(i, 1); drawPending(); fit(); } }))));
+    if (!commandEl.hidden) suggestCommands();
   }
 
   async function add(list) {
     for (const f of list) {
       const busy = { name: `${f.name}…` };
       pending.push(busy); drawPending();
-      try { Object.assign(busy, await attachment(f), { name: f.name }); }
+      try { Object.assign(busy, await attachment(f), { name: f.name, raw: f }); }
       catch (e) { pending.splice(pending.indexOf(busy), 1); toast(t("file_failed", { name: f.name })); }
       drawPending(); fit();
     }
@@ -149,7 +154,57 @@ export function render(root, conv, ctx) {
     } }));
   }
   for (const kind of ["input", "click", "keyup"]) field.addEventListener(kind, suggest);
+
+  /** "/" and the first letters: the commands; once one is written, what it expects and the file it will work on. */
+  function suggestCommands() {
+    const before = field.value.slice(0, field.selectionStart);
+    const all = config.local || !/^\s*\//.test(field.value) ? [] : commands.list();
+    if (!all) commands.load().then(() => { if (root.isConnected) suggestCommands(); });
+    const found = commands.matching(before, all || []) || [];
+    const c = commands.named(field.value, all || []);
+    chosen = 0;
+    clear(commandsEl);
+    commandsEl.hidden = !found.length || (found.length === 1 && found[0] === c);
+    found.forEach((x, i) => commandsEl.append(h("button", { class: "command", role: "option", id: `command-${i}`, tabindex: -1, onclick: () => pickCommand(x) },
+      h("strong", { text: `/${x.name}` }), h("span", { text: x.title }), h("span", { class: "muted", text: x.group }))));
+    mark();
+    commandEl.hidden = !c || !commandsEl.hidden;
+    clear(commandEl);
+    if (!commandEl.hidden) commandEl.append(...expected(c));
+  }
+  function mark() {
+    [...commandsEl.children].forEach((el, i) => { el.classList.toggle("on", i === chosen); el.setAttribute("aria-selected", i === chosen); });
+    if (commandsEl.hidden) field.removeAttribute("aria-activedescendant");
+    else { field.setAttribute("aria-activedescendant", `command-${chosen}`); commandsEl.children[chosen]?.scrollIntoView({ block: "nearest" }); }
+  }
+  function pickCommand(c) {
+    const after = field.value.slice(field.selectionStart).trimStart();
+    const start = `/${c.name} `;
+    field.value = start + after;
+    field.focus();
+    field.setSelectionRange(start.length, start.length);
+    suggestCommands(); fit();
+  }
+  function expected(c) {
+    const lines = [h("strong", { text: c.title })];
+    if (c.text) lines.push(` · ${c.text.description || c.text.name}`);
+    if (c.options?.length) lines.push(h("br"), t("command_options"), " ", ...c.options.flatMap((o, i) => [i ? " " : "", h("code", { text: `${o.name}=${o.required ? "*" : ""}`, title: [o.description, o.values?.join(", ")].filter(Boolean).join(" · ") })]));
+    const kinds = c.needs?.length ? c.needs : c.takes || [];
+    if (kinds.length && !pending.length) {
+      const last = commands.latest(c, conv.messages);
+      if (last) lines.push(h("br"), t("command_file", { name: last.name }));
+      else if (c.needs?.length) lines.push(h("br"), t("command_needs", { kinds: kinds.map((k) => t(`kind_${k}`)).join(", ") }));
+    }
+    return lines;
+  }
+  for (const kind of ["input", "click"]) field.addEventListener(kind, suggestCommands);
   field.addEventListener("keydown", (e) => {
+    if (!commandsEl.hidden && !e.isComposing) {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (step) { e.preventDefault(); chosen = (chosen + step + commandsEl.children.length) % commandsEl.children.length; mark(); return; }
+      if (e.key === "Escape") { e.preventDefault(); commandsEl.hidden = true; mark(); return; }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) { e.preventDefault(); commandsEl.children[chosen]?.click(); return; }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && window.matchMedia("(pointer: fine)").matches) { e.preventDefault(); if (!controller) send(); }
   });
   if (ctx.prompt) field.value = ctx.prompt;
@@ -249,6 +304,9 @@ export function render(root, conv, ctx) {
     if (pending.some((a) => a.name.endsWith("…"))) return;      // a file is still being read: it would be left out
     const ready = [...pending];
     if ((!text && !ready.length) || inviting) return;
+    const command = config.local || !text.startsWith("/") ? null : commands.named(text, commands.list() || await commands.load());
+    if (command?.confirm && await dialog({ title: `/${command.name}`, body: h("p", { text: t("command_confirm", { what: command.title }) }), buttons: [
+      { label: t("cancel"), kind: "secondary", result: false }, { label: t("command_run"), result: true }] }) !== true) return;
     inviting = true;
     try { if (!await bringIn(text)) return; } finally { inviting = false; }
     field.value = "";
@@ -260,6 +318,8 @@ export function render(root, conv, ctx) {
     if (ready.length) msg.files = ready.map((a) => a.name);
     const docs = ready.map((a) => a.document).filter(Boolean).join("\n\n");
     if (docs) msg.documents = docs;
+    if (command) msg.command = command.id;
+    commands.remember(msg, ready);
     let forSomeone = false;
     if (sharing.isShared(conv)) {
       if (sharing.shared.me) Object.assign(msg, { authorId: sharing.shared.me, authorName: profile()?.name || "" });
@@ -270,7 +330,12 @@ export function render(root, conv, ctx) {
     }
     conv.messages.push(msg);
     suggest();
+    suggestCommands();
     draw();
+    if (command) {
+      const given = ready.filter((a) => !a.image && a.raw && a.raw.size <= 20 * 1024 * 1024);
+      return answer(ready.map((a) => a.image).filter(Boolean), await Promise.all(given.map((a) => whole(a.raw))));
+    }
     if (forSomeone) { conv.updatedAt = Date.now(); ctx.save(conv); ctx.changed?.(conv); return; }     // "@Noémie …": for her, not for the assistant
     await answer(ready.map((a) => a.image).filter(Boolean), ready.flatMap((a) => [a.file, a.original]).filter(Boolean));
   }
@@ -285,10 +350,27 @@ export function render(root, conv, ctx) {
       const said = several && m.role === "user" ? `[${author(m).name}] ${m.content}` : m.content;
       messages.push({ role: m.role, content: m.documents ? `${said}\n\n${m.documents}` : said });
     }
+    const asked = conv.messages.findLast((m) => m.role === "user");
+    const own = [];                                        // with a command: the earlier file it works on, by its id
+    if (asked?.command) {
+      messages.at(-1).content = asked.documents ? `${asked.content}\n\n${asked.documents}` : asked.content;     // never signed: it begins with "/"
+      const c = commands.named(asked.content, commands.list() || await commands.load());
+      const last = !images.length && !files.length && !asked.documents && c ? commands.latest(c, conv.messages) : null;
+      if (last?.attached) { if (last.attached.image) images = [last.attached.image]; else files = [last.attached.file]; }
+      else if (last && (sharing.isShared(conv) || conv.sharedOwner)) {        // perhaps made for someone else: read through the conversation
+        try {
+          const k = last.creation;
+          const f = new File([await api.blob({ ...k, sharedIn: { owner: conv.sharedOwner || sharing.shared.me, id: conv.id } })], k.filename || k.title, { type: k.type });
+          const a = await attachment(f);
+          if (a.image) images = [a.image]; else files = [await whole(f)];
+        } catch { /* the server says what is missing */ }
+      } else if (last) own.push(last.creation.id);
+    }
     const body = { messages, model: o.model, think: o.think, tools: o.tools, memories: o.memories, shared: [], provenance: "web",
       capture: false, conversation: conv.id, project: conv.projectId || "", assistant: "" };
     if (o.explicit) body.memory = "explicit";
     if (o.only) { body.routing = false; body.only_tools = true; }
+    if (asked?.command) Object.assign(body, { command: asked.command, creations: own });
     if (images.length) body.images = images;
     if (files.length) body.files = files;
     const where = await location();

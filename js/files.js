@@ -40,7 +40,7 @@ export async function textOf(file) {
   return { text: await file.text(), scanned: false };
 }
 
-async function whole(file, name = file.name) {
+export async function whole(file, name = file.name) {
   return { name, type: file.type || "application/octet-stream", data: base64(await file.arrayBuffer()) };
 }
 

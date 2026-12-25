@@ -28,6 +28,8 @@ Apache-2.0. Part of [Airanis](https://github.com/airanis).
   videos and scanned PDFs go whole to the tools. The button also takes a file of the library, the creations or the
   vault. The model, personal instructions, deep thinking and the position
   (the browser's, or a usual place) are chosen in Settings.
+- **Commands**: "/" and the first letters list the server's tools; the one chosen runs at once, without the model, on the text
+  written, `option=value` and the file attached (else the latest one of the conversation that suits).
 - **Projects**: their conversations, sub-projects, library; created and edited here (name, instructions, parent,
   colour, deep thinking, pinned, archived).
 - **Sharing**: a conversation (the share button) or a project with people or a group of the server; everyone reads and
@@ -204,3 +206,4 @@ Copyright 2026 Vincent (airanis.org).
 
 `tools/e2e/run.py` plays three people in a real browser (Playwright) against the real store and a stand-in for the
 assistant (`tools/stand.py` of the [store](https://github.com/Airanis/store), checked out beside this repository).
+`tools/e2e/commands.py` checks the "/" commands in the same way.

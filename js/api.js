@@ -253,6 +253,8 @@ export async function realNames(id, on) { return mcp.setReal(id, on); }
 export async function removeConnection(id) { return config.local ? mcp.remove(id) : json(`${config.harnessPath}/connections/${enc(id)}`, { method: "DELETE" }); }
 
 /** Tool groups: {id: {label, description, category, tools: [{name, description}]}}. */
+/** The tools the person may run with "/" (js/commands.js). */
+export async function commands() { return json(`${config.harnessPath}/commands`); }
 export async function tools() { return json(`${config.harnessPath}/tools`); }
 
 export async function usage(days, everyone = false) {
