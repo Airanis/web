@@ -3,9 +3,9 @@
 **Use it now** (trial version):
 
 - **In a browser**: [app.airanis.org](https://app.airanis.org/) (without a server)
-- **Windows**: [installer](https://github.com/Airanis/web/releases/download/desktop-v0.1.0/airanis-desktop-0.1.0-x64.exe) (not signed: More info › Run anyway)
-- **Debian, Ubuntu**: [.deb package](https://github.com/Airanis/web/releases/download/desktop-v0.1.0/airanis-desktop-0.1.0-amd64.deb)
-- **Other Linux**: [archive](https://github.com/Airanis/web/releases/download/desktop-v0.1.0/airanis-desktop-0.1.0-x64.tar.gz)
+- **Windows**: [installer](https://github.com/Airanis/web/releases/download/desktop-v0.2.0/airanis-desktop-0.2.0-x64.exe) (not signed: More info › Run anyway)
+- **Debian, Ubuntu**: [.deb package](https://github.com/Airanis/web/releases/download/desktop-v0.2.0/airanis-desktop-0.2.0-amd64.deb)
+- **Other Linux**: [archive](https://github.com/Airanis/web/releases/download/desktop-v0.2.0/airanis-desktop-0.2.0-x64.tar.gz)
 
 [All versions and checksums](https://github.com/Airanis/web/releases) · [Guide](https://airanis.org/install-web.html) · [Guide en français](https://airanis.org/fr/installer-web.html)
 
@@ -46,8 +46,7 @@ Apache-2.0. Part of [Airanis](https://github.com/airanis).
 - **Mini-apps**: those described without code (`config.blocks`): blocks filled by a tool or a question, kept in the
   browser and refreshed when due, tabs, search fields with chips and filters, actions, pages, "Talk about it"; their
   `local` blocks are drawn by the browser (metronome, tuner, recorder). Web mini-apps (`config.url`) open in a frame;
-  a gateway path goes with the person's sign-in (the service worker adds the token to that folder's requests from the
-  frame only). Native mini-apps of the Android app are left out. Mini-apps can be hidden in Settings.
+  a gateway path goes with the person's sign-in (the session cookie). Native mini-apps of the Android app are left out. Mini-apps can be hidden in Settings.
 - **Import** (Settings, local mode too): the zip ChatGPT or Claude gives with one's data, read in the browser (`js/import.js`).
 - **This server** (Settings, administrators only): the models and their download, who may use each group of tools, MCP
   servers for everyone, the limits. Needs a harness and a gateway that offer it (`js/server.js`).
@@ -181,6 +180,10 @@ app.example.org {
   `Secure`, `SameSite=Strict`). What local storage says of the person (name, profile, groups) only draws the interface.
 - The service worker caches the app's own files only, never what the gateway answers.
 - A web mini-app under the gateway runs with the app's origin (no sandbox): publish only pages you trust.
+
+## Changelog
+
+What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ## Disclaimer
 

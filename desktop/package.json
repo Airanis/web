@@ -1,7 +1,7 @@
 {
   "name": "airanis-desktop",
   "productName": "Airanis",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Airanis on the computer: a window of its own, with your server or without one",
   "homepage": "https://airanis.org",
   "author": "Vincent <vincent@airanis.org>",
