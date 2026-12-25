@@ -33,7 +33,7 @@ def export(name, how=zipfile.ZIP_DEFLATED, folder=""):
 def scenario(browser, errors):
     c = browser.new_context(service_workers="block", viewport={"width": 1100, "height": 900})
     token = f"{b64({'alg': 'none'})}.{b64({'sub': 'noemie', 'groups': [], 'preferred_username': 'noemie', 'name': 'Noémie', 'exp': int(time.time()) + 9000})}.x"
-    c.add_init_script(f"localStorage.setItem('airanis.session',{json.dumps(json.dumps({'id_token': token, 'refresh_token': 'r', 'issuer': 'stand'}))})")
+    c.add_cookies([{"name": "stand-session", "value": token, "url": site}])
     g = c.new_page(); g.set_default_timeout(8000)
     g.on("pageerror", lambda e: errors.append(str(e)))
     g.on("console", lambda m: errors.append(m.text) if m.type == "error" and "400" not in m.text else None)

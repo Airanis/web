@@ -117,27 +117,26 @@ node test/run.mjs out dist/linux-unpacked/airanis    # end-to-end test (needs a 
 
 ## Install
 
-1. Serve these files (any static server). Put the gateway under the same origin, e.g. `/airanis/` (no CORS needed).
+1. Serve these files (any static server), and the gateway **on the same site**, e.g. under `/airanis/`: the sign-in is a
+   cookie of that site.
 2. Copy `config.example.json` to `config.json` and set:
-   - `gateway`: where the gateway answers, relative to the site (`/airanis`) or absolute;
-   - `oidc.issuer`, `oidc.clientId`; `authorizationEndpoint` and `tokenEndpoint` if the provider's discovery document
-     does not allow cross-origin reads (otherwise read from `<issuer>/.well-known/openid-configuration`);
-   - `memoryName`: the user's chat memory (as the Android app's `memory.name`); `profiles`: the admin and child groups;
+   - `gateway`: where the gateway answers on the site (`/airanis`);
+   - `memoryName`: the user's chat memory (as the Android app's `memory.name`);
    - `name`, `welcome` (text, or `{"en": …, "fr": …}`), `lang` (`en`, `fr`; empty: the browser's).
-3. At the provider, a **public** client with PKCE required, the redirect URI `https://<site>/` (the app's folder,
-   exactly), the scopes `openid profile email groups offline_access` and the grants `authorization_code` and
-   `refresh_token`. The token endpoint must allow cross-origin requests from the site.
-4. Add the client id to the gateway's `[oidc] audiences`.
+3. At the provider, a client with PKCE required, the redirect URI `https://<site>/` (the app's folder, exactly), the
+   scopes `openid profile email groups offline_access` and the grants `authorization_code` and `refresh_token`.
+4. In the gateway's `gateway.toml`: the client id in `[oidc] audiences`, and `[web_session] url = "https://<site>/"`.
 5. Replace `manifest.webmanifest` and `icons/` with your own name and icons if you like.
+
+**Coming from an earlier version** (0.2 of the gateway or before): update the gateway first and set `[web_session]`. Everyone
+signs in once more. `oidc` and `profiles` in `config.json` are not read any more, the provider's CORS setting for its token
+endpoint and its address in `connect-src` can go.
 
 ### Authelia
 
 ```yaml
 identity_providers:
   oidc:
-    cors:
-      endpoints: ['token']
-      allowed_origins_from_client_redirect_uris: true
     clients:
       - client_id: 'airanis-web'
         client_name: 'Airanis Web'
@@ -164,7 +163,7 @@ app.example.org {
         }
     }
     handle {
-        header Content-Security-Policy "default-src 'self'; connect-src 'self' https://auth.example.org; img-src 'self' blob: data: https:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+        header Content-Security-Policy "default-src 'self'; connect-src 'self'; img-src 'self' blob: data: https:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
         header Cache-Control no-cache          # small files, checked again each time: an update shows at once
         root * /srv/airanis-web
         file_server
@@ -176,9 +175,9 @@ app.example.org {
 
 - Every text from the server is put in the page as text; the Markdown renderer escapes everything before adding its
   own tags, and links keep to `http(s)` and `mailto`. Serve it with a strict Content-Security-Policy (above).
-- The session (ID and refresh tokens) is kept in the browser's local storage: sign out on a shared computer.
-- The service worker caches the app's own files only, never what the gateway answers. It holds the ID token in memory
-  only to sign the requests a web mini-app's frame makes under its own folder of the gateway.
+- No token is ever in the page: the gateway keeps them, the browser holds a session cookie no script can read (`HttpOnly`,
+  `Secure`, `SameSite=Strict`). What local storage says of the person (name, profile, groups) only draws the interface.
+- The service worker caches the app's own files only, never what the gateway answers.
 - A web mini-app under the gateway runs with the app's origin (no sandbox): publish only pages you trust.
 
 ## Disclaimer

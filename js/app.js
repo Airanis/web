@@ -242,28 +242,17 @@ function showView(title, fn, { back = false } = {}) {
   return body;
 }
 
-/** A mini-app published as a web page: in a frame; a gateway path goes with the person's sign-in (service worker). */
+/** A mini-app published as a web page: in a frame; a gateway path goes with the person's session, by its cookie. */
 async function showWebApp(a) {
   let src = a.config.url;
   const gatewayPath = new URL(config.gateway, location.href).pathname.replace(/\/$/, "");
   if (src.startsWith("/")) src = gatewayPath + src;
   const body = view(a.label, { back: true, actions: [iconButton("open", t("open_tab"), () => window.open(src, "_blank", "noopener"))] });
   const url = new URL(src, location.href);
-  if (url.origin === location.origin) {
-    const folder = url.pathname.endsWith("/") ? url.pathname : url.pathname.replace(/[^/]*$/, "");
-    await tellWorker({ type: "token", token: await auth.token() });
-    await tellWorker({ type: "framed", prefixes: [folder.length > 1 ? folder : url.pathname] });
-  }
   // A page of the gateway is the installation's own (published by its administrator): same origin, no sandbox (a
   // sandbox with scripts and the same origin protects nothing). Another site's page runs sandboxed.
   body.append(h("iframe", { class: "webapp", src: url.href, title: a.label, referrerpolicy: "no-referrer",
     sandbox: url.origin === location.origin ? null : "allow-scripts allow-forms allow-popups" }));
-}
-
-async function tellWorker(message) {
-  if (!("serviceWorker" in navigator)) return;
-  const reg = await navigator.serviceWorker.ready.catch(() => null);
-  (navigator.serviceWorker.controller || reg?.active)?.postMessage(message);
 }
 
 async function showApps() {
@@ -334,7 +323,7 @@ async function render() {
 }
 
 window.addEventListener("hashchange", route);
-window.addEventListener("airanis-signed-out", () => { tellWorker({ type: "signed-out" }); route(); });
+window.addEventListener("airanis-signed-out", route);
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", async (e) => {
   const d = e.data || {};
@@ -352,6 +341,7 @@ async function start() {
   try {
     const back = await auth.completeSignIn();
     if (back !== null) history.replaceState(null, "", auth.redirectUri() + (back || "#/"));
+    else await auth.check();
   } catch (e) { showSignIn(t("sign_in_failed", { error: e.message })); return; }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   await render();

@@ -1,7 +1,7 @@
-// The gateway: every call carries the ID token; a 401 renews it once and tries again.
+// The gateway: the session cookie goes with every call by itself (auth.js). After a 401, asks once whether the session holds.
 
 import { config } from "./config.js";
-import { token } from "./auth.js";
+import { check } from "./auth.js";
 import { uuid } from "./ui.js";
 import * as localdb from "./localdb.js";
 import * as localHarness from "./localharness.js";
@@ -20,16 +20,14 @@ export function url(path) { return config.gateway.replace(/\/$/, "") + path; }
 
 export async function request(path, { method = "GET", body, headers = {}, signal } = {}) {
   if (config.local) noServer();
-  const send = async (force) => {
-    const t = await token(force);
-    if (!t) throw new ApiError("signed out", 401);
-    const h = { ...headers, Authorization: `Bearer ${t}` };
+  const send = () => {
+    const h = { ...headers };
     let b = body;
     if (body !== undefined && !(body instanceof FormData) && !(body instanceof Blob) && typeof body !== "string") { h["Content-Type"] = "application/json"; b = JSON.stringify(body); }
-    return fetch(url(path), { method, headers: h, body: b, signal });
+    return fetch(url(path), { method, headers: h, body: b, signal, credentials: "same-origin" });
   };
-  let r = await send(false);
-  if (r.status === 401) r = await send(true);
+  let r = await send();
+  if (r.status === 401 && await check()) r = await send();
   if (!r.ok) {
     let detail = "";
     try { const j = await r.json(); detail = typeof j.detail === "string" ? j.detail : j.error || ""; } catch { /* not JSON */ }

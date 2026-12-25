@@ -65,7 +65,7 @@ class Server:
 def signed_in(browser, errors, groups, server):
     c = browser.new_context(service_workers="block", viewport={"width": 1100, "height": 900})
     token = f"{b64({'alg': 'none'})}.{b64({'sub': 'noemie', 'groups': groups, 'preferred_username': 'noemie', 'name': 'Noémie', 'exp': int(time.time()) + 9000})}.x"
-    c.add_init_script(f"localStorage.setItem('airanis.session',{json.dumps(json.dumps({'id_token': token, 'refresh_token': 'r', 'issuer': 'stand'}))})")
+    c.add_cookies([{"name": "stand-session", "value": token, "url": site}])
     c.route("**/admin/models**", server); c.route("**/admin/models/pull", server); c.route("**/admin/tools**", server); c.route("**/admin/tools/*", server); c.route("**/admin/limits", server)
     g = c.new_page(); g.set_default_timeout(8000)
     g.on("pageerror", lambda e: errors.append(str(e)))

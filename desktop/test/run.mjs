@@ -39,7 +39,7 @@ const site = await listen((q, r) => {
   if (p === "/login") return r.writeHead(200, { "Content-Type": "text/html" }).end("<p>Sign in</p>");
   if (p === "/config.json" && !signedIn && !/text\/html/.test(q.headers.accept)) return r.writeHead(401).end();
   if (p === "/config.json" && !signedIn) { signedIn = true; return r.writeHead(302, { Location: `http://localhost:${site}/login` }).end(); }
-  if (p === "/config.json") return r.end(JSON.stringify({ name: "Home", gateway: "/gw", oidc: { issuer: "https://id.example.org", clientId: "x" } }));
+  if (p === "/config.json") return r.end(JSON.stringify({ name: "Home", gateway: "/gw" }));
   const f = path.join(WEB, p === "/" ? "index.html" : p);
   if (!f.startsWith(WEB) || !fs.existsSync(f)) return r.writeHead(404).end();
   r.writeHead(200, { "Content-Type": { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml" }[path.extname(f)] || "application/octet-stream" }).end(fs.readFileSync(f));

@@ -540,7 +540,7 @@ async function general(holder, nav) {
   holder.append(section(t("account")), h("div", { class: "card list" },
     row(who?.name || "", [who?.username, who?.profile === "admin" ? t("admin") : who?.profile === "child" ? t("child") : ""].filter(Boolean).join(" · "),
       { lead: icon("account") }),
-    row(t("sign_out"), "", { lead: icon("logout"), onclick: async () => { await push.disable().catch(() => {}); await auth.signOut(); location.hash = ""; } })));
+    row(t("sign_out"), "", { lead: icon("logout"), onclick: async () => { await push.disable().catch(() => {}); try { await auth.signOut(); location.hash = ""; } catch (e) { toast(`${t("unavailable")} (${e.message})`); } } })));
   // New versions of the server's services, when its administrator turned that on (gateway.toml, check_releases).
   if (who?.profile === "admin") {
     const news = h("div");

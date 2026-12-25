@@ -34,8 +34,7 @@ def new_chat(g, site): g.goto(site + "/#/"); g.reload(); g.wait_for_timeout(400)
 def scenario(browser, errors, people):
     def person(user, name, phone=False):
         c = browser.new_context(service_workers="block", viewport={"width": 420 if phone else 1100, "height": 800})
-        session = json.dumps({"id_token": token(user, name), "refresh_token": "r", "issuer": "stand"})
-        c.add_init_script(f"localStorage.setItem('airanis.session',{json.dumps(session)})")
+        c.add_cookies([{"name": "stand-session", "value": token(user, name), "url": site}])
         g = c.new_page()
         g.set_default_timeout(8000)
         g.on("pageerror", lambda e: errors.append(f"{user}: {e}"))

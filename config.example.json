@@ -5,13 +5,5 @@
   "gateway": "/airanis",
   "harnessPath": "/api/harness",
   "storePath": "/api/store",
-  "memoryName": "chat",
-  "oidc": {
-    "issuer": "https://auth.example.org",
-    "clientId": "airanis-web",
-    "scopes": "openid profile email groups offline_access",
-    "authorizationEndpoint": "",
-    "tokenEndpoint": ""
-  },
-  "profiles": { "adminGroups": ["admins"], "childGroups": [] }
+  "memoryName": "chat"
 }

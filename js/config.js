@@ -9,15 +9,13 @@ export const config = {
   storePath: "/api/store",
   memoryPath: "/api/memory",
   memoryName: "chat",
-  oidc: { issuer: "", clientId: "airanis-web", scopes: "openid profile email groups offline_access" },
-  profiles: { adminGroups: ["admins"], childGroups: [] },
 };
 
 export async function loadConfig() {
   const r = await fetch("config.json", { cache: "no-cache" });
   if (!r.ok) throw new Error(`config.json: HTTP ${r.status}`);
   const j = await r.json();
-  Object.assign(config, j, { oidc: { ...config.oidc, ...(j.oidc || {}) }, profiles: { ...config.profiles, ...(j.profiles || {}) } });
+  Object.assign(config, j);
   config.lang = (config.lang || navigator.language || "en").slice(0, 2) === "fr" ? "fr" : "en";
   document.documentElement.lang = config.lang;
   document.title = config.name;
