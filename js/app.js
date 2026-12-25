@@ -178,7 +178,7 @@ function showChat(conv, prompt = "") {
   chat.render(body, conv, {
     projects: conv.sharedOwner ? sharing.shared.projects : state.projects, prompt, saved: () => state.conversations.has(conv.id),
     refresh: async () => { const news = await sharing.refresh(conv, () => chat.busy(conv) || saving.get(conv.id)?.pending); if (news) { sharing.seen(conv.id); drawDrawer(); } return news; },
-    save: (c) => { save(c); kept(); bar.querySelector("h1").textContent = c.title || config.name; if (location.hash !== `#/c/${encodeURIComponent(c.id)}`) history.replaceState(null, "", `#/c/${encodeURIComponent(c.id)}`); },
+    save: (c) => { save(c); kept(); bar.querySelector("h1").textContent = c.title || config.name; if (bar.isConnected && location.hash !== `#/c/${encodeURIComponent(c.id)}`) history.replaceState(null, "", `#/c/${encodeURIComponent(c.id)}`); },
     changed: () => drawDrawer(),
     // Shares it before the message goes; a new one is kept first, empty, for the store to know what is shared.
     invite: async (list, title) => {
@@ -193,6 +193,14 @@ function showChat(conv, prompt = "") {
     },
     openPage: (spec) => openPage(spec, conv.miniapp || null, ""),
     restart: (about) => discuss(about, ""),
+    branch: (c) => {
+      const base = c.title.replace(/ \(\d+\)$/, ""), titles = new Set([...state.conversations.values()].map((x) => x.title));
+      let n = 2;
+      while (titles.has(`${base} (${n})`)) n++;
+      c.title = `${base} (${n})`;
+      state.conversations.set(c.id, c); save(c); go(`#/c/${encodeURIComponent(c.id)}`); toast(t("branched"));
+    },
+    open: (id) => (state.conversations.has(id) ? go(`#/c/${encodeURIComponent(id)}`) : toast(t("conversation_gone"))),
   });
 }
 
@@ -217,6 +225,7 @@ async function openPage(spec, parentChat, appId) {
 const navCtx = {
   state, go, save, refresh: () => drawDrawer(),
   apps: (all = false) => loadApps(false, all),
+  reload: async () => { await loadConversations(); drawDrawer(); },
   newChat: (projectId) => {
     const conv = chat.newConversation();
     conv.projectId = projectId || null;
@@ -233,28 +242,17 @@ function showView(title, fn, { back = false } = {}) {
   return body;
 }
 
-/** A mini-app published as a web page: in a frame; a gateway path goes with the person's sign-in (service worker). */
+/** A mini-app published as a web page: in a frame; a gateway path goes with the person's session, by its cookie. */
 async function showWebApp(a) {
   let src = a.config.url;
   const gatewayPath = new URL(config.gateway, location.href).pathname.replace(/\/$/, "");
   if (src.startsWith("/")) src = gatewayPath + src;
   const body = view(a.label, { back: true, actions: [iconButton("open", t("open_tab"), () => window.open(src, "_blank", "noopener"))] });
   const url = new URL(src, location.href);
-  if (url.origin === location.origin) {
-    const folder = url.pathname.endsWith("/") ? url.pathname : url.pathname.replace(/[^/]*$/, "");
-    await tellWorker({ type: "token", token: await auth.token() });
-    await tellWorker({ type: "framed", prefixes: [folder.length > 1 ? folder : url.pathname] });
-  }
   // A page of the gateway is the installation's own (published by its administrator): same origin, no sandbox (a
   // sandbox with scripts and the same origin protects nothing). Another site's page runs sandboxed.
   body.append(h("iframe", { class: "webapp", src: url.href, title: a.label, referrerpolicy: "no-referrer",
     sandbox: url.origin === location.origin ? null : "allow-scripts allow-forms allow-popups" }));
-}
-
-async function tellWorker(message) {
-  if (!("serviceWorker" in navigator)) return;
-  const reg = await navigator.serviceWorker.ready.catch(() => null);
-  (navigator.serviceWorker.controller || reg?.active)?.postMessage(message);
 }
 
 async function showApps() {
@@ -325,7 +323,7 @@ async function render() {
 }
 
 window.addEventListener("hashchange", route);
-window.addEventListener("airanis-signed-out", () => { tellWorker({ type: "signed-out" }); route(); });
+window.addEventListener("airanis-signed-out", route);
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", async (e) => {
   const d = e.data || {};
@@ -343,6 +341,7 @@ async function start() {
   try {
     const back = await auth.completeSignIn();
     if (back !== null) history.replaceState(null, "", auth.redirectUri() + (back || "#/"));
+    else await auth.check();
   } catch (e) { showSignIn(t("sign_in_failed", { error: e.message })); return; }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   await render();

@@ -3,7 +3,7 @@
 //
 // handlers: {prompt(text)}: a list item carrying "prompt" was touched; {open(spec)}: an item opening a page.
 
-import { h, icon, toast } from "./ui.js";
+import { h, icon, iconButton, toast, showImage } from "./ui.js";
 import { mdElement } from "./md.js";
 import { blob } from "./api.js";
 import { t } from "./config.js";
@@ -39,16 +39,6 @@ function markdownWidget(d) {
   const img = authImage(image);
   return h("div", {}, h("button", { class: `md-image${d.wide ? " wide" : ""}`, title: t("enlarge"), "aria-label": t("enlarge"),
     onclick: () => showImage(img.src) }, img), body);
-}
-
-/** A picture over the whole page; a click or Escape closes it. */
-function showImage(src) {
-  if (!src) return;
-  const close = () => { back.remove(); document.removeEventListener("keydown", key); };
-  const key = (e) => { if (e.key === "Escape") close(); };
-  const back = h("div", { class: "image-full", onclick: close }, h("img", { src, alt: "" }));
-  document.addEventListener("keydown", key);
-  document.body.append(back);
 }
 
 function list(d, { prompt, open } = {}) {
@@ -166,7 +156,8 @@ function gallery(d, { prompt, open } = {}) {
   return h("div", { class: "gallery" }, (d.items || []).slice(0, 60).map((it) => {
     const act = it.open && open ? () => open(it.open) : it.prompt && prompt ? () => prompt(it.prompt)
       : /^https?:\/\//.test(it.url || "") ? () => window.open(it.url, "_blank", "noopener") : null;
-    return h("div", { class: "cell", onclick: act }, authImage(String(it.image || it.url || ""), it.title || ""),
+    const img = authImage(String(it.image || it.url || ""), it.title || "");
+    return h("div", { class: "cell", onclick: act || (() => showImage(img.src, { alt: it.title || "" })) }, img,
       it.title ? h("div", { class: "caption", text: it.title }) : null);
   }));
 }
@@ -184,7 +175,11 @@ async function save(it) {
 function files(d) {
   return h("div", {}, (d.items || []).map((it) => {
     const type = String(it.type || "");
-    if (type.startsWith("image/")) return authImage(it.url || "", it.title || "", it);
+    if (type.startsWith("image/")) {        // a picture a tool made: touched, it opens large
+      const img = authImage(it.url || "", it.title || "", it);
+      return h("button", { class: "made-image", title: t("enlarge"), "aria-label": t("enlarge"), onclick: () => showImage(img.src, { alt: it.title || "",
+        buttons: [iconButton("download", t("download"), () => save(it))] }) }, img);
+    }
     return h("div", { class: "file-row" }, icon("file"), h("span", { class: "label", text: it.title || it.filename || "" }),
       h("button", { class: "btn secondary", onclick: () => save(it) }, t("download")));
   }));

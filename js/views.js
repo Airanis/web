@@ -5,12 +5,14 @@ import { h, icon, iconButton, clear, toast, dialog, ago, uuid } from "./ui.js";
 import { config, t } from "./config.js";
 import * as auth from "./auth.js";
 import * as api from "./api.js";
-import { authImage } from "./widgets.js";
 import { pick, textOf, passages, saveBlob } from "./files.js";
+import { fileView, viewButton, fromDocument, fromCreation, fromVault, forgetVault } from "./gallery.js";
 import { prefs, setPref } from "./prefs.js";
 import * as push from "./push.js";
 import * as sharing from "./sharing.js";
 import { localSettings } from "./localviews.js";
+import { importCard, connectionsCard } from "./connections.js";
+import { serverSettings } from "./server.js";
 
 // Small pieces -----------------------------------------------------------------------------------------------------------
 
@@ -40,7 +42,6 @@ async function confirm(title, text = "") {
 
 const day = (ms) => new Date(ms).toLocaleDateString(config.lang, { weekday: "long", day: "numeric", month: "long" });
 const time = (ms) => new Date(ms).toLocaleTimeString(config.lang, { hour: "2-digit", minute: "2-digit" });
-const size = (n) => n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n > 1e3 ? `${Math.round(n / 1e3)} kB` : `${n} B`;
 const live = (records) => records.filter((r) => !r.deleted && r.data?.id).map((r) => r.data);
 
 // Projects ---------------------------------------------------------------------------------------------------------------
@@ -147,16 +148,18 @@ export function library(body, nav, tab = "documents") {
   else documents(holder, null, config.memoryName);
 }
 
+const downloadButton = (f) => iconButton("download", t("download"), async () => { try { saveBlob(await f.load(), f.name); } catch (e) { toast(e.message); } }, "small");
+
 async function documents(holder, projectId, memory) {
   clear(holder).append(section(t("library"), iconButton("plus", t("add_documents"), () => add())), spinner());
   let docs = [];
   const draw = () => {
-    clear(holder).append(section(t("library"), iconButton("plus", t("add_documents"), () => add())));
+    clear(holder).append(section(t("library"), viewButton(draw), iconButton("plus", t("add_documents"), () => add())));
     holder.append(h("p", { class: "intro", text: t("library_hint") }));
     if (!docs.length) { holder.append(empty(t("no_documents"))); return; }
-    holder.append(h("div", { class: "card list" }, docs.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map((d) => row(d.name,
-      [size(d.size || 0), t("n_passages", { n: d.passages || 0 })].join(" · "), { lead: icon("file"), actions: [
-        iconButton("download", t("download"), async () => { try { saveBlob(await api.blob({ attachment: d.id }), d.name); } catch (e) { toast(e.message); } }, "small"),
+    holder.append(fileView(docs.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map((d) => {
+      const f = fromDocument(d);
+      return { ...f, sub: t("n_passages", { n: d.passages || 0 }), actions: [downloadButton(f),
         iconButton("delete", t("delete"), async () => {
           if (!await confirm(t("delete_document"), d.name)) return;
           try {
@@ -165,7 +168,8 @@ async function documents(holder, projectId, memory) {
             await api.remove("library", d.id);
             docs = docs.filter((x) => x.id !== d.id); draw();
           } catch (e) { toast(e.message); }
-        }, "small")] }))));
+        }, "small")] };
+    })));
   };
   async function add() {
     for (const file of await pick()) {
@@ -194,16 +198,15 @@ async function creations(holder) {
   let items;
   try { items = live(await api.list("creation")).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); }
   catch (e) { clear(holder).append(failedCard(e)); return; }
-  clear(holder);
-  if (!items.length) { holder.append(empty(t("no_creations"))); return; }
-  const images = items.filter((c) => String(c.type).startsWith("image/")), others = items.filter((c) => !String(c.type).startsWith("image/"));
-  if (images.length) holder.append(h("div", { class: "gallery" }, images.slice(0, 120).map((c) => h("div", { class: "cell" },
-    authImage("", c.title || "", c), h("div", { class: "row" }, h("span", { class: "caption", style: { flex: "1" }, text: c.title || c.filename || "" }),
-      iconButton("download", t("download"), async () => saveBlob(await api.blob(c), c.filename || c.title), "small"))))));
-  if (others.length) holder.append(h("div", { class: "card list", style: { marginTop: "12px" } }, others.map((c) => row(c.title || c.filename,
-    [c.filename, size(c.size || 0), ago(c.createdAt || 0, config.lang)].filter(Boolean).join(" · "), { lead: icon("file"), actions: [
-      iconButton("download", t("download"), async () => { try { saveBlob(await api.blob(c), c.filename || c.title); } catch (e) { toast(e.message); } }, "small"),
-      iconButton("lock", t("to_vault"), async () => { try { await api.vault.fromAttachment(c.attachment); toast(t("in_vault")); } catch (e) { toast(e.message); } }, "small")] }))));
+  const draw = () => {
+    clear(holder).append(section(t("creations"), viewButton(draw)));
+    if (!items.length) { holder.append(empty(t("no_creations"))); return; }
+    holder.append(fileView(items.map((c) => {
+      const f = fromCreation(c);
+      return { ...f, actions: [downloadButton(f), iconButton("lock", t("to_vault"), async () => { try { await api.vault.fromAttachment(c.attachment); toast(t("in_vault")); } catch (e) { toast(e.message); } }, "small")] };
+    })));
+  };
+  draw();
 }
 
 async function vaultView(holder) {
@@ -226,6 +229,7 @@ async function vaultView(holder) {
     return;
   }
   if (!api.vaultOpen()) {
+    forgetVault();
     const code = h("input", { class: "field", type: "password", autocomplete: "current-password",
       onkeydown: (e) => { if (e.key === "Enter") open(); } });
     const open = async () => { try { await api.vault.open(code.value); vaultView(holder); } catch (e) { toast(e.status === 403 || e.status === 401 ? t("vault_wrong") : e.message); } };
@@ -240,12 +244,16 @@ async function vaultView(holder) {
   try { items = await api.vault.list(); } catch (e) { holder.append(failedCard(e)); return; }
   holder.append(h("div", { class: "row", style: { marginBottom: "12px" } },
     h("button", { class: "btn", text: t("add_files"), onclick: async () => { for (const f of await pick()) { try { await api.vault.add(f); } catch (e) { toast(e.message); } } vaultView(holder); } }),
-    h("button", { class: "btn secondary", text: t("vault_close"), onclick: async () => { await api.vault.close().catch(() => {}); vaultView(holder); } })));
+    h("button", { class: "btn secondary", text: t("vault_close"), onclick: async () => { await api.vault.close().catch(() => {}); forgetVault(); vaultView(holder); } })));
   if (!items.length) { holder.append(empty(t("vault_empty"))); return; }
-  holder.append(h("div", { class: "card list" }, items.sort((a, b) => (b.at || 0) - (a.at || 0)).map((it) => row(it.name,
-    [size(it.size || 0), it.source, it.at ? ago(it.at * (it.at < 1e12 ? 1000 : 1), config.lang) : ""].filter(Boolean).join(" · "), { lead: icon(String(it.type).startsWith("image/") ? "image" : "file"), actions: [
-      iconButton("download", t("download"), async () => { try { saveBlob(await api.vault.get(it.id), it.name); } catch (e) { toast(e.message); } }, "small"),
-      iconButton("delete", t("delete"), async () => { if (await confirm(t("delete_file"), it.name)) { try { await api.vault.remove(it.id); vaultView(holder); } catch (e) { toast(e.message); } } }, "small")] }))));
+  const grid = h("div");
+  const draw = () => clear(grid).append(section(t("vault"), viewButton(draw)), fileView(items.sort((a, b) => (b.at || 0) - (a.at || 0)).map((it) => {
+    const f = fromVault(it);
+    return { ...f, actions: [downloadButton(f),
+      iconButton("delete", t("delete"), async () => { if (await confirm(t("delete_file"), it.name)) { try { await api.vault.remove(it.id); vaultView(holder); } catch (e) { toast(e.message); } } }, "small")] };
+  })));
+  draw();
+  holder.append(grid);
 }
 
 // Tasks --------------------------------------------------------------------------------------------------------------------
@@ -473,7 +481,7 @@ async function editEvent(ev) {
 export async function settings(body, nav, tab = "general") {
   const p = page(body);
   const tabs = config.local ? [["general", t("general")]] : [["general", t("general")], ["miniapps", t("mini_apps")],
-    ...(auth.profile()?.profile === "admin" ? [["people", t("people")]] : []), ["usage", t("usage")]];
+    ...(auth.profile()?.profile === "admin" ? [["people", t("people")], ["server", t("this_server")]] : []), ["usage", t("usage")]];
   p.append(h("div", { class: "chips", style: { marginBottom: "12px" } }, tabs.map(([k, label]) =>
     h("button", { class: `chip ${k === tab ? "on" : ""}`, text: label, onclick: () => nav.go(`#/settings/${k}`) }))));
   const holder = h("div");
@@ -481,11 +489,16 @@ export async function settings(body, nav, tab = "general") {
   if (tab === "usage") usage(holder);
   else if (tab === "miniapps") miniAppSettings(holder, nav);
   else if (tab === "people") people(holder);
+  else if (tab === "server" && auth.profile()?.profile === "admin") serverSettings(holder);
   else general(holder, nav);
 }
 
 async function general(holder, nav) {
-  if (config.local) { localSettings(holder); return; }
+  if (config.local) { 
+    await localSettings(holder); connectionsCard(holder); importCard(holder, nav);
+    holder.append(h("p", { class: "caption", style: { textAlign: "center", marginTop: "24px" }, text: `${config.name} · ${t("local_mode")}` }));
+    return;
+  }
   const mine = prefs();
   const who = auth.profile();
   // The model
@@ -521,11 +534,13 @@ async function general(holder, nav) {
   };
   holder.append(section(t("notifications")), box);
   drawPush();
+  if (who?.profile !== "child") connectionsCard(holder);
+  importCard(holder, nav);
   // Account
   holder.append(section(t("account")), h("div", { class: "card list" },
     row(who?.name || "", [who?.username, who?.profile === "admin" ? t("admin") : who?.profile === "child" ? t("child") : ""].filter(Boolean).join(" · "),
       { lead: icon("account") }),
-    row(t("sign_out"), "", { lead: icon("logout"), onclick: async () => { await push.disable().catch(() => {}); await auth.signOut(); location.hash = ""; } })));
+    row(t("sign_out"), "", { lead: icon("logout"), onclick: async () => { await push.disable().catch(() => {}); try { await auth.signOut(); location.hash = ""; } catch (e) { toast(`${t("unavailable")} (${e.message})`); } } })));
   // New versions of the server's services, when its administrator turned that on (gateway.toml, check_releases).
   if (who?.profile === "admin") {
     const news = h("div");
@@ -557,12 +572,20 @@ async function miniAppSettings(holder, nav) {
 async function people(holder) {
   if (auth.profile()?.profile !== "admin") { holder.append(empty(t("unavailable"))); return; }
   holder.append(spinner());
-  let data;
+  let data, cut = null;                     // cut: whose access is cut; null when the gateway is older
   const label = (p) => ({ admin: t("admin"), child: t("child"), user: t("person"), "": p.lastSeen ? t("person") : t("people_never") })[p.profile] ?? p.profile;
   const nameOf = (id) => data.people.find((p) => p.id === id)?.name || id.split(":").pop();
 
+  const isCut = (p) => !!cut?.cut.some((x) => x.id === p.id);
+  /** Said before: what it does, and what it cannot do. Giving it back asks nothing. */
+  async function setCut(p, on) {
+    if (on && !await dialog({ title: t("people_cut_title", { name: p.name }), body: h("p", { text: t("people_cut_confirm") }), buttons: [
+      { label: t("cancel"), kind: "secondary", result: false }, { label: t("people_cut_do"), kind: "danger", result: true }] })) return;
+    await run(async () => { if (!(await api.setAccess(p.id, on)).background) toast(t("people_cut_partly")); });
+  }
+
   async function load() {
-    try { data = await api.people(); } catch (e) { clear(holder).append(failedCard(e)); return; }
+    try { [data, cut] = await Promise.all([api.people(), api.access().catch(() => null)]); } catch (e) { clear(holder).append(failedCard(e)); return; }
     draw();
   }
   /** Makes the change, then shows what the server has; what was refused is said. */
@@ -576,19 +599,21 @@ async function people(holder) {
       h("div", { class: "card list" }, data.groups.map((g) => row(g.label, g.members.map(nameOf).join(", ") || t("group_empty"), { onclick: () => edit(g) })),
         row(t("group_new"), "", { lead: icon("plus"), onclick: () => ask(t("group_new"), "", (v) => run(() => api.makeGroup(v))) })),
       section(t("people")), h("p", { class: "caption", text: t("people_hint") }),
-      h("div", { class: "card list" }, data.people.map((p) => row(p.name, [label(p), ...p.groups.map((n) => data.groups.find((g) => g.name === n)?.label || n)].join(" · ")
+      h("div", { class: "card list" }, data.people.map((p) => row(p.name, [isCut(p) ? t("people_cut") : "", label(p), ...p.groups.map((n) => data.groups.find((g) => g.name === n)?.label || n)].filter(Boolean).join(" · ")
         + (p.devices.length ? ` — ${p.devices.map((d) => d.name).join(", ")}` : ""), { onclick: () => person(p) }))));
   }
 
   const switches = (items) => h("div", {}, items.map(([text, on, change]) => checkbox(text, on, (v) => run(() => change(v)))));
   const done = { label: t("ok"), result: true };
 
-  function person(p) {
-    dialog({ title: p.name, buttons: [done], body: h("div", {},
+  async function person(p) {
+    const buttons = cut?.editable && p.id !== me ? [{ label: t(isCut(p) ? "people_cut_back" : "people_cut_do"), kind: isCut(p) ? "secondary" : "danger", result: "cut" }, done] : [done];
+    const choice = await dialog({ title: p.name, buttons, body: h("div", {},
       h("p", { class: "muted", text: [label(p), p.lastSeen ? ago(p.lastSeen, config.lang) : ""].filter(Boolean).join(" · ") }),
       section(t("devices")), p.devices.length ? p.devices.map((d) => h("div", { text: `${d.name}${d.seenAt ? ` · ${ago(d.seenAt, config.lang)}` : ""}` })) : h("p", { class: "muted", text: t("no_device") }),
       data.groups.length ? section(t("groups")) : null,
       switches(data.groups.map((g) => [g.label, g.members.includes(p.id), (v) => api.setMember(g.name, p.id, v)]))) });
+    if (choice === "cut") setCut(p, !isCut(p));
   }
 
   async function edit(g) {
@@ -607,6 +632,7 @@ async function people(holder) {
       && input.value.trim() && input.value.trim() !== value) use(input.value.trim());
   }
 
+  const me = await api.me().then((x) => x.id || x.user_id || "", () => "");
   load();
 }
 

@@ -72,6 +72,8 @@ export async function localSettings(holder) {
     h("p", { class: "caption", text: t("local_web_hint") }),
     field(t("local_searx"), searx, t("local_searx_hint"))));
 
+  holder.append(h("div", { class: "card" }, checkbox(t("local_code"), s.code, (v) => harness.set("code", v)), h("p", { class: "caption", text: t("local_code_hint") })));
+
   // Chat
   const mine = prefs();
   holder.append(section(t("chat")), h("div", { class: "card" },
@@ -107,5 +109,4 @@ export async function localSettings(holder) {
   };
   holder.append(section(t("local_outgoing")), sent);
   drawSent();
-  holder.append(h("p", { class: "caption", style: { textAlign: "center", marginTop: "24px" }, text: `${config.name} · ${t("local_mode")}` }));
 }
