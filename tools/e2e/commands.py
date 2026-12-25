@@ -58,7 +58,9 @@ def scenario(browser, errors):
     # The menu: by letters, by title, with the keyboard.
     field.click(); field.press_sequentially("/")
     expect(menu).to_have_count(5); g.screenshot(path=str(out / "commands-all.png"))
-    field.press_sequentially("e"); expect(menu.first).to_contain_text("/edit-image")
+    field.press_sequentially("image"); expect(menu).to_have_count(1); expect(menu).to_contain_text("/edit-image")      # a word of the name
+    field.fill("/"); field.press_sequentially("sounds"); expect(menu).to_have_count(1); expect(menu).to_contain_text("/transcribe")      # no name: the group
+    field.fill("/"); field.press_sequentially("e"); expect(menu).to_have_count(2); expect(menu.first).to_contain_text("/edit-image")
     field.press("ArrowDown"); expect(menu.nth(1)).to_have_class("command on"); field.press("ArrowUp")
     field.press("Enter"); expect(field).to_have_value("/edit-image "); expect(menu).to_have_count(0)
     expect(hint).to_contain_text("The instruction"); expect(hint).to_contain_text("strength="); expect(hint).to_contain_text("To attach: a picture")

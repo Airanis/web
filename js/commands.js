@@ -26,13 +26,15 @@ export function named(text, all) {
   return name ? all.find((c) => fold(c.name) === name) || null : null;
 }
 
-/** The commands "/abc" may mean while it is typed: names beginning with it, then those holding it in name, title or group. */
+/** The commands "/abc" may mean while it is typed: a word of the name begins with it ("/image" finds /edit-image), the names
+ *  that begin with it first; each letter narrows the list. No name: those holding it anywhere in name, title or group. */
 export function matching(before, all) {
   const m = /^\s*\/([^\s/]*)$/.exec(before);
   if (!m) return null;
   const q = fold(m[1]);
-  const rank = (c) => (fold(c.name).startsWith(q) ? 0 : fold(c.name).includes(q) ? 1 : fold(`${c.title} ${c.group}`).includes(q) ? 2 : 3);
-  return all.map((c) => [rank(c), c]).filter(([r]) => r < 3).sort((a, b) => a[0] - b[0]).map(([, c]) => c);
+  const starts = all.filter((c) => fold(c.name).startsWith(q));
+  const found = [...starts, ...all.filter((c) => !starts.includes(c) && fold(c.name).includes(`-${q}`))];
+  return found.length ? found : all.filter((c) => fold(`${c.name} ${c.title} ${c.group}`).includes(q));
 }
 
 const kindOf = (type) => /^image\//.test(type || "") ? "image" : /^audio\//.test(type || "") ? "sound" : /^video\//.test(type || "") ? "video" : "document";
