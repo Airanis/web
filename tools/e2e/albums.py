@@ -28,12 +28,14 @@ def put(path, data, kind="application/json", name=""):
 
 class Albums:
     """What the harness answers for a server that keeps albums."""
-    def __init__(self): self.albums, self.jobs, self.asked, self.refuse, self.files = {"Sea": {}}, [], [], False, {}     # files: an intercepted request does not give theirs
+    def __init__(self): self.albums, self.jobs, self.asked, self.refuse, self.files, self.closed = {"Sea": {}}, [], [], False, {}, False     # files: an intercepted request does not give theirs
 
     def answer(self, r):
         url = urllib.parse.urlparse(r.request.url); q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         what = url.path.split("/collections", 1)[1].strip("/").split("/")
         if what == [""]: return r.fulfill(json={"items": [{"group": "frame", "label": "Albums"}]})
+        if len(what) == 1 and self.closed:
+            return r.fulfill(json={"ready": False, "message": "It is closed", "items": [], "unlock": {"path": "/api/house/open", "label": "The word"}})
         if len(what) == 1: return r.fulfill(json={"ready": True, "items": [{"name": n, "count": len(p)} for n, p in self.albums.items()]})
         what = what[1]
         if what == "show":
@@ -79,7 +81,7 @@ def scenario(browser, errors):
     c.add_cookies([{"name": "stand-session", "value": who, "url": site}])
     g = c.new_page(); g.set_default_timeout(8000)
     g.on("pageerror", lambda e: errors.append(str(e)))
-    g.on("console", lambda m: errors.append(m.text) if m.type == "error" and "400" not in m.text else None)
+    g.on("console", lambda m: errors.append(m.text) if m.type == "error" and "400" not in m.text and "403" not in m.text else None)
     albums = Albums()
     g.route("**/api/harness/creations/discreet", lambda r: r.fulfill(json={"groups": []}))
     g.route(re.compile(r"/api/harness/collections"), albums.answer)
@@ -149,6 +151,18 @@ def steps(g, c, shot, albums):
     expect(g.locator("h2")).to_have_text("Park"); expect(cells).to_have_count(1)
     g.locator(".col-actions .chip.danger").tap(); shot("8-erase"); dialog.locator(".btn.danger", has_text="For good").tap()
     expect(g.locator(".card.list .item")).to_have_count(1); expect(g.locator(".card.list")).not_to_contain_text("Park")
+
+    # Closed: opened by a passphrase, which goes to the gateway's own path and never to the harness.
+    given = []
+    def unlock(r):
+        word = r.request.post_data_json; given.append(word)
+        if word != {"secret": "right"}: return r.fulfill(status=403, json={"detail": "Not this one"})
+        albums.closed = False; r.fulfill(json={})
+    g.route("**/api/house/open", unlock); albums.closed = True; g.reload()
+    g.locator(".btn", has_text="Open").tap(); expect(dialog.locator("input")).to_have_attribute("type", "password"); shot("9-closed")
+    dialog.locator("input").fill("wrong"); dialog.locator(".btn", has_text="Open").tap(); expect(toast).to_have_text("Not this one"); expect(dialog).to_be_visible()
+    dialog.locator("input").fill("right"); g.keyboard.press("Enter"); expect(dialog).to_have_count(0); expect(g.locator(".card.list .item")).to_have_count(1)
+    assert given == [{"secret": "wrong"}, {"secret": "right"}] and "right" not in json.dumps(albums.asked)
 
 
 stand = subprocess.Popen([sys.executable, "-B", str(pathlib.Path(o.store) / "tools/stand.py"), "--port", str(o.port), "--web", str(HERE)])

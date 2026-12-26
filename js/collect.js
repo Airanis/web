@@ -32,6 +32,25 @@ export const remove = (group, name, ids) => post(group, "remove", { name, ids })
 export const action = (group, name, id, values) => post(group, "action", { name, action: id, values });
 export const stop = (group, name, job) => post(group, "stop", { name, job });
 
+/** What opens closed collections: the passphrase asked, then sent to the path the server gave, on this gateway (never to
+ *  the harness). True once open. */
+const PATH = /^\/api(\/[A-Za-z0-9_-]+)+$/;
+export const unlockable = (l) => PATH.test(l.unlock?.path || "");
+export async function unlock(l) {
+  const label = l.unlock.label || t("col_passphrase");
+  const secret = h("input", { class: "field", type: "password", autocomplete: "off", placeholder: label, "aria-label": label,
+    onkeydown: async (e) => { if (e.key === "Enter" && await send()) d.close(true); } });
+  let busy = false;
+  const send = async () => {
+    if (!secret.value || busy) return undefined;
+    busy = true;
+    try { await api.json(l.unlock.path, { method: "POST", body: { secret: secret.value } }); secret.value = ""; return true; }
+    catch (e) { toast(e.message || t("unavailable")); return undefined; } finally { busy = false; }
+  };
+  const d = dialog({ title: label, body: secret, buttons: [{ label: t("cancel"), kind: "secondary", result: null }, { label: t("vault_open"), value: send }] });
+  return !!await d;
+}
+
 export const isPicture = (f) => String(f.type || "").startsWith("image/");
 
 /** Puts pictures ({name, type, load() -> Blob}) in a collection, one after the other. The name the server kept. */
@@ -57,10 +76,11 @@ export async function addTo(files) {
   if (!files.length) { toast(t("col_pictures_only")); return false; }
   const all = await groups(), body = h("div", {}, h("span", { class: "spinner" }));
   let d;
-  const lists = Promise.all(all.map((g) => names(g.group).catch((e) => ({ ready: false, message: `${t("unavailable")} (${e.message})` }))));
-  lists.then((found) => body.replaceChildren(...all.flatMap((g, i) => {
+  const look = () => Promise.all(all.map((g) => names(g.group).catch((e) => ({ ready: false, message: `${t("unavailable")} (${e.message})` }))));
+  const draw = () => look().then((found) => body.replaceChildren(...all.flatMap((g, i) => {
     const l = found[i], head = all.length > 1 ? h("div", { class: "card-title", text: g.label }) : null;
-    if (l.ready === false) return [head, h("p", { class: "muted", text: l.message || t("unavailable") })].filter(Boolean);
+    if (l.ready === false) return [head, h("p", { class: "muted", text: l.message || t("unavailable") }),
+      unlockable(l) ? h("button", { class: "btn", text: t("vault_open"), onclick: async () => { if (await unlock(l)) draw(); } }) : null].filter(Boolean);
     const name = h("input", { class: "field", maxlength: 60, placeholder: t("col_new_name"), "aria-label": t("col_new_name"),
       onkeydown: (e) => { if (e.key === "Enter") make(); } });
     const make = () => { if (name.value.trim()) d.close({ group: g.group, name: name.value.trim(), create: true }); };
@@ -68,6 +88,7 @@ export async function addTo(files) {
       icon("folder"), h("span", { class: "item-text" }, h("span", { class: "item-title", text: c.name }), h("span", { class: "item-sub", text: t("col_count", { n: c.count }) }))))),
     h("div", { class: "row", style: { marginTop: "10px" } }, name, h("button", { class: "btn", text: t("col_create"), onclick: make }))].filter(Boolean);
   })));
+  draw();
   d = dialog({ title: addLabel(all), body, buttons: [{ label: t("cancel"), kind: "secondary", result: null }] });
   const to = await d;
   return to ? !!await put(to.group, to.name, to.create, files) : false;

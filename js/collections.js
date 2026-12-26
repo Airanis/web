@@ -18,7 +18,8 @@ export async function collections(holder, group, label, open, go) {
   const draw = async () => {
     let l;
     try { l = await collect.names(group); } catch (e) { clear(holder).append(title(label), failed(e)); return; }
-    if (l.ready === false) { clear(holder).append(title(label), h("div", { class: "card" }, h("p", { text: l.message || t("unavailable") }), h("button", { class: "btn secondary", text: t("col_again"), onclick: draw }))); return; }
+    if (l.ready === false) { clear(holder).append(title(label), h("div", { class: "card" }, h("p", { text: l.message || t("unavailable") }),
+      collect.unlockable(l) ? h("button", { class: "btn", text: t("vault_open"), onclick: async () => { if (await collect.unlock(l)) draw(); } }) : null, h("button", { class: "btn secondary", text: t("col_again"), onclick: draw }))); return; }
     const items = l.items || [];
     clear(holder).append(title(label, iconButton("plus", t("col_new"), create)), h("p", { class: "intro", text: t("col_hint") }),
       items.length ? h("div", { class: "card list" }, items.map((c) => h("button", { class: "item", onclick: () => go(c.name) }, icon("folder"),

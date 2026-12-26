@@ -17,6 +17,7 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
 - With a server whose tools keep collections of pictures (a trainer's datasets, albums…): one more tab in the library. Any
   picture can be added to one, from the viewer or a selection; each has a caption, by hand or by the model; the server's
   own buttons and work in progress show there.
+- Closed collections open from their screen, with the passphrase their server asks for.
 - A picture, video or document opened from a conversation: swipe, or the arrow keys, for those before and after it. The
   same in the library, the creations and the vault.
 - Library, creations and vault: choose several files (long press, Ctrl or Shift and a click, or the button) to attach them to
