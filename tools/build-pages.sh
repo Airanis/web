@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 out="${1:?output folder}"; domain="${2:-}"
 [ ! -e "$out" ] || [ -z "$(ls -A "$out")" ] || { echo "$out is not empty" >&2; exit 1; }
 mkdir -p "$out"
-git archive HEAD index.html connected.html run.html manifest.webmanifest sw.js css js icons anonymize LICENSE NOTICE | tar -x -C "$out"
+git archive HEAD index.html connected.html connectors.json run.html manifest.webmanifest sw.js css js icons anonymize LICENSE NOTICE | tar -x -C "$out"
 cat > "$out/config.json" <<'J'
 {
   "name": "Airanis",

@@ -114,6 +114,9 @@ try {
   await g.until('document.body.innerText.includes("The app calls them itself") || document.body.innerText.includes("This app calls them itself")');
   await g.fill('input[placeholder="https://api.openai.com/v1"]', `http://127.0.0.1:${model}/v1`);
   await g.js('[...document.querySelectorAll("button")].find((b) => b.textContent === "Add a service").click()');
+  await g.until('!!document.querySelector(".dialog .item")');
+  await g.js('[...document.querySelectorAll(".dialog .item")].find((b) => b.textContent.startsWith("Another service")).click()');
+  await g.until(`!!document.querySelector('.dialog input[type="url"]')`);
   await g.fill('.dialog input[type="url"]', `http://127.0.0.1:${garden}/mcp`);
   await g.js('[...document.querySelectorAll(".dialog footer .btn")].at(-1).click()');
   await g.until('!!document.querySelector(".dialog a.btn")');
