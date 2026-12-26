@@ -7,6 +7,8 @@ import * as auth from "./auth.js";
 import * as api from "./api.js";
 import { pick, textOf, passages, saveBlob } from "./files.js";
 import { fileView, viewButton, selectButton, each, asFiles, discreetly, fromDocument, fromCreation, fromVault, forgetVault } from "./gallery.js";
+import { groups as collectionGroups, bulkAdd } from "./collect.js";
+import { collections } from "./collections.js";
 import { prefs, setPref } from "./prefs.js";
 import * as push from "./push.js";
 import * as sharing from "./sharing.js";
@@ -140,10 +142,21 @@ async function editProject(nav, x) {
 export function library(body, nav, tab = "documents") {
   const p = page(body);
   const tabs = [["documents", t("documents")], ["creations", t("creations")], ["vault", t("vault")]];
-  p.append(h("div", { class: "chips", style: { marginBottom: "12px" } }, tabs.map(([k, label]) =>
-    h("button", { class: `chip ${k === tab ? "on" : ""}`, text: label, onclick: () => nav.go(`#/library/${k}`) }))));
-  const holder = h("div");
-  p.append(holder);
+  const chip = ([k, label]) => h("button", { class: `chip ${k === tab || tab.startsWith(`${k}/`) ? "on" : ""}`, text: label, onclick: () => nav.go(`#/library/${k}`) });
+  const chips = h("div", { class: "chips", style: { marginBottom: "12px" } }, tabs.map(chip)), holder = h("div");
+  p.append(chips, holder);
+  // One more tab per tool server that keeps collections of pictures: "in.<group>", then "/<name>" of the one open.
+  const known = collectionGroups();
+  known.then((all) => chips.append(...all.map((g) => chip([`in.${g.group}`, g.label]))));
+  if (tab.startsWith("in.")) {
+    const [group, ...rest] = tab.slice(3).split("/");
+    known.then((all) => {
+      const g = all.find((x) => x.group === group);
+      if (g) collections(holder, group, g.label, rest.join("/"), (name) => nav.go(`#/library/in.${group}${name ? `/${encodeURIComponent(name)}` : ""}`));
+      else holder.append(empty(t("unavailable")));
+    });
+    return;
+  }
   if (tab === "creations") creations(holder, nav);
   else if (tab === "vault") vaultView(holder, nav);
   else documents(holder, null, config.memoryName, nav);
@@ -171,7 +184,7 @@ function bulk(nav, projectId, ...more) {
       // One at a time, with a pause: a browser drops downloads that start together.
       await each(files, async (f) => { saveBlob(await f.load(), f.name); await new Promise((r) => setTimeout(r, 300)); });
     } },
-    ...more].filter(Boolean);
+    bulkAdd(), ...more].filter(Boolean);
 }
 const bulkToVault = (idOf) => ({ icon: "lock", label: t("to_vault"), run: async (files) => { if ((await each(files, (f) => api.vault.fromAttachment(idOf(f)))).length) toast(t("in_vault")); } });
 /** [remove](file) deletes one; [after](keys gone) redraws. */

@@ -6,6 +6,7 @@
 import { h, icon, iconButton } from "./ui.js";
 import { t } from "./config.js";
 import { saveBlob } from "./files.js";
+import { addButton } from "./collect.js";
 
 const TEXT = /^(text\/|application\/(json|xml|x-yaml|toml))/;
 const TEXT_NAME = /\.(txt|md|csv|tsv|json|ya?ml|toml|xml|srt|vtt|log|ini|py|js|sh|css)$/i;
@@ -61,6 +62,7 @@ export function showPages(list, start = 0) {
       resolve();
     };
     const key = (e) => {
+      if (document.querySelector(".dialog-back")) return;          // a question over the page has the keys
       if (e.key === "Escape") close();
       else if (e.target.tagName !== "VIDEO" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) go(e.key === "ArrowLeft" ? -1 : 1);
     };
@@ -78,7 +80,7 @@ export function showPages(list, start = 0) {
       back.classList.toggle("doc", !isImage(p));
       count.textContent = list.length > 1 ? `${at + 1} / ${list.length}` : "";
       nav.forEach((b, i) => { b.disabled = !list[at + (i ? 1 : -1)]; });
-      tools.replaceChildren(...[p.load ? iconButton("download", t("download"), async () => { try { saveBlob((await get(p)).blob, p.name); } catch { card(p, t("unavailable")); } }) : null,
+      tools.replaceChildren(...[isImage(p) ? addButton(p) : null, p.load ? iconButton("download", t("download"), async () => { try { saveBlob((await get(p)).blob, p.name); } catch { card(p, t("unavailable")); } }) : null,
         iconButton("close", t("close"), close)].filter(Boolean));
       for (const old of made.keys()) if (Math.abs(list.indexOf(old) - at) > 1) forget(old);
       let url = isImage(p) ? p.src?.() : "";

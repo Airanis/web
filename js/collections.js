@@ -1,0 +1,140 @@
+// The screen of the collections of pictures (a tab of the library, collect.js): their names, then one of them: its
+// pictures with their captions, the server's own buttons, and its work in progress.
+
+import { h, icon, iconButton, clear, dialog, toast } from "./ui.js";
+import { t } from "./config.js";
+import { fileView, viewButton, selectButton, each } from "./gallery.js";
+import { pick, saveBlob } from "./files.js";
+import * as collect from "./collect.js";
+
+const EVERY = 4000;                        // ms between two looks at the work in progress
+const title = (text, ...actions) => h("div", { class: "section-title" }, h("h2", { text }), actions);
+const failed = (e) => h("div", { class: "card muted", text: `${t("unavailable")} (${e.message})` });
+
+/** [open]: the collection to show, "" for their names. [go](name): changes the address. */
+export async function collections(holder, group, label, open, go) {
+  if (open) return one(holder, group, open, go);
+  clear(holder).append(h("span", { class: "spinner" }));
+  const draw = async () => {
+    let l;
+    try { l = await collect.names(group); } catch (e) { clear(holder).append(title(label), failed(e)); return; }
+    if (l.ready === false) { clear(holder).append(title(label), h("div", { class: "card" }, h("p", { text: l.message || t("unavailable") }), h("button", { class: "btn secondary", text: t("col_again"), onclick: draw }))); return; }
+    const items = l.items || [];
+    clear(holder).append(title(label, iconButton("plus", t("col_new"), create)), h("p", { class: "intro", text: t("col_hint") }),
+      items.length ? h("div", { class: "card list" }, items.map((c) => h("button", { class: "item", onclick: () => go(c.name) }, icon("folder"),
+        h("span", { class: "item-text" }, h("span", { class: "item-title", text: c.name }), h("span", { class: "item-sub", text: t("col_count", { n: c.count }) }))))) : h("p", { class: "muted", text: t("col_none") }));
+  };
+  async function create() {
+    const name = h("input", { class: "field", maxlength: 60, placeholder: t("col_new_name"), "aria-label": t("col_new_name") });
+    const ok = await dialog({ title: t("col_new"), body: name, buttons: [{ label: t("cancel"), kind: "secondary", result: null }, { label: t("col_choose_pictures"), value: () => name.value.trim() || undefined }] });
+    if (!ok) return;
+    const kept = await addFiles(group, ok, true);
+    if (kept) go(kept);
+  }
+  await draw();
+}
+
+async function addFiles(group, name, create) {
+  const files = (await pick({ accept: "image/*" })).filter(collect.isPicture);
+  return files.length ? collect.put(group, name, create, files.map((f) => ({ name: f.name, type: f.type, load: async () => f }))) : "";
+}
+
+async function one(holder, group, name, go) {
+  const head = h("div"), actions = h("div", { class: "chips col-actions" }), jobs = h("div"), grid = h("div");
+  clear(holder).append(head, actions, jobs, grid);
+  let view = null, items = [], running = false, timer = 0;
+
+  const drawHead = () => clear(head).append(title(name, iconButton("back", t("back"), () => go("")), view && selectButton(view), viewButton(drawItems),
+    iconButton("plus", t("col_add_pictures"), async () => { if (await addFiles(group, name, false)) refresh(); })));
+
+  function drawItems() {
+    const files = items.map((i) => ({ key: `col:${group}:${name}:${i.id}`, id: i.id, name: i.id, type: "image/jpeg", label: i.caption || t("col_no_caption"), text: i.caption,
+      load: () => collect.file(group, name, i.id), small: () => collect.file(group, name, i.id, true) }));
+    view = files.length ? fileView(files, { onhold: menu, bulk: [
+      { icon: "download", label: t("download"), run: async (some) => { await each(some, async (f) => { saveBlob(await f.load(), f.name); await new Promise((r) => setTimeout(r, 300)); }); } },
+      { icon: "delete", label: t("col_remove"), danger: true, run: takeOut }] }) : null;
+    clear(grid).append(view || h("p", { class: "muted", text: t("col_empty") }));
+    drawHead();
+  }
+
+  async function takeOut(some) {
+    const ok = await dialog({ title: t("col_remove_n", { n: some.length }), body: h("p", { text: t("col_remove_hint") }),
+      buttons: [{ label: t("cancel"), kind: "secondary", result: false }, { label: t("col_remove"), kind: "danger", result: true }] });
+    if (!ok) return false;
+    await collect.remove(group, name, some.map((f) => f.id));
+    refresh();
+  }
+
+  /** What a long press (or a right click) on a picture offers. */
+  async function menu(f) {
+    let d;
+    const line = (k, i, label, cls = "") => h("button", { class: `item ${cls}`, onclick: () => d.close(k) }, icon(i), h("span", { class: "item-text", text: label }));
+    d = dialog({ title: t("col_picture"), body: h("div", {}, f.text ? h("p", { class: "muted", text: f.text }) : null,
+      line("write", "note", t(f.text ? "col_caption_edit" : "col_caption_add")), line("make", "refresh", t("col_caption_make")),
+      line("select", "check", t("select")), line("remove", "delete", t("col_remove"), "danger")) });
+    const what = await d;
+    if (what === "write" || what === "make") captionOf(f, what === "make");
+    else if (what === "select") view.select(f);
+    else if (what === "remove") takeOut([f]).catch((e) => toast(e.message));
+  }
+
+  /** The caption of one picture, written by hand or proposed by the model; nothing is kept before "Save". */
+  async function captionOf(f, generate) {
+    const text = h("textarea", { class: "field", rows: 5, maxlength: 2000, "aria-label": t("col_caption") });
+    text.value = f.text || "";
+    const wait = h("span", { class: "spinner", hidden: true });
+    const make = h("button", { class: "chip", text: t("col_caption_make"), onclick: () => propose() });
+    const propose = async () => {
+      make.disabled = true; wait.hidden = false;
+      try { text.value = await collect.describe(group, name, f.id); } catch (e) { toast(e.message); }
+      make.disabled = false; wait.hidden = true;
+    };
+    if (generate) propose();
+    await dialog({ title: t("col_caption"), body: h("div", {}, text, h("div", { class: "row", style: { marginTop: "10px" } }, make, wait)), buttons: [
+      { label: t("cancel"), kind: "secondary", result: null },
+      { label: t("save"), value: async () => { try { await collect.caption(group, name, f.id, text.value); refresh(); return true; } catch (e) { toast(e.message); } } }] });
+  }
+
+  /** One of the server's own buttons: its fields, then it runs. */
+  async function run(a) {
+    const inputs = (a.fields || []).map((f) => {
+      const value = f.value ?? "";
+      const el = f.type === "choice" ? h("select", { class: "field" }, (f.options || []).map((x) => h("option", { value: x.id, text: x.label, selected: x.id === value })))
+        : f.type === "bool" ? h("input", { type: "checkbox", checked: !!value }) : h("input", { class: "field", type: f.type === "number" ? "number" : "text", placeholder: f.hint || "" });
+      if (f.type !== "choice" && f.type !== "bool") el.value = value;
+      return { f, el, get: () => f.type === "bool" ? el.checked : f.type === "number" ? Number(el.value) : el.value };
+    });
+    await dialog({ title: a.label, body: h("div", { class: "col-form" }, a.hint ? h("p", { class: "muted", text: a.hint }) : null,
+      inputs.map(({ f, el }) => h("label", { class: f.type === "bool" ? "row" : "" }, h("span", { text: f.label }), el))), buttons: [
+      { label: t("cancel"), kind: "secondary", result: null },
+      { label: a.button || a.label, value: async () => {
+        try { toast((await collect.action(group, name, a.id, Object.fromEntries(inputs.map((x) => [x.f.id, x.get()])))).message || t("col_started")); refresh(); return true; }
+        catch (e) { toast(e.message); }
+      } }] });
+  }
+
+  const drawJobs = (list) => clear(jobs).append(...list.map((j) => h("div", { class: `card col-job ${j.state}` },
+    h("div", { class: "row" }, h("span", { class: "item-text" }, h("span", { class: "item-title", text: j.label }),
+      h("span", { class: "item-sub", text: [j.state === "running" ? "" : t(`col_${j.state}`), j.detail].filter(Boolean).join(" · ") })),
+    j.stop ? iconButton("stop", t("col_stop"), async () => { try { toast((await collect.stop(group, name, j.id)).message || ""); refresh(); } catch (e) { toast(e.message); } }) : null),
+    j.state === "running" && typeof j.progress === "number" ? h("div", { class: "bar", role: "progressbar", "aria-valuenow": j.progress }, h("i", { style: { width: `${Math.min(100, Math.max(0, j.progress))}%` } })) : null)));
+
+  /** Reads it again; [quiet]: only the work in progress, the pictures once it is over. */
+  async function refresh(quiet = false) {
+    clearTimeout(timer);
+    if (quiet && !holder.contains(grid) || !document.contains(holder)) return;
+    let d;
+    try { d = await collect.show(group, name); }
+    catch (e) { if (quiet) timer = setTimeout(() => refresh(true), EVERY); else { clear(grid).append(failed(e)); drawHead(); } return; }
+    if (!holder.contains(grid)) return;
+    const was = running;
+    running = (d.jobs || []).some((j) => j.state === "running");
+    clear(actions).append(...(d.actions || []).map((a) => h("button", { class: "chip", text: a.label, onclick: () => run(a) })));
+    drawJobs(d.jobs || []);
+    if (!quiet || was && !running && !view?.choosing()) { items = d.items || []; drawItems(); }
+    if (running) timer = setTimeout(() => refresh(true), EVERY);
+  }
+  drawHead();
+  grid.append(h("span", { class: "spinner" }));
+  await refresh();
+}

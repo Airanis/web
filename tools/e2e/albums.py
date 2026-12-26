@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Collections of pictures of a tool server (a tab of the library): a picture added from the viewer and from a selection,
+captions by hand and by the model, the server's own button and its work in progress, in a real browser with a finger.
+
+  tools/e2e/albums.py [--store ../store] [--chrome path/to/chrome] [--out captures/]
+"""
+import argparse, base64, json, pathlib, re, subprocess, sys, time, urllib.parse, urllib.request
+from playwright.sync_api import expect, sync_playwright
+
+HERE = pathlib.Path(__file__).resolve().parent.parent.parent
+a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+a.add_argument("--store", default=str(HERE.parent / "store"))
+a.add_argument("--chrome", default=None)
+a.add_argument("--out", default="e2e-out")
+a.add_argument("--port", type=int, default=18939)
+o = a.parse_args()
+out = pathlib.Path(o.out); out.mkdir(parents=True, exist_ok=True)
+site = f"http://127.0.0.1:{o.port}"
+b64 = lambda x: base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip("=")
+who = f"{b64({'alg': 'none'})}.{b64({'sub': 'dora', 'groups': [], 'preferred_username': 'dora', 'name': 'Dora', 'exp': int(time.time()) + 9000})}.x"
+
+
+def put(path, data, kind="application/json", name=""):
+    data = data if isinstance(data, bytes) else json.dumps(data).encode()
+    urllib.request.urlopen(urllib.request.Request(f"{site}/api/store/{path}", method="PUT", data=data,
+        headers={"Authorization": "Bearer " + who, "Content-Type": kind, **({"X-Airanis-Filename": name} if name else {})}))
+
+
+class Albums:
+    """What the harness answers for a server that keeps albums."""
+    def __init__(self): self.albums, self.jobs, self.asked, self.refuse, self.files = {"Sea": {}}, [], [], False, {}     # files: an intercepted request does not give theirs
+
+    def answer(self, r):
+        url = urllib.parse.urlparse(r.request.url); q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+        what = url.path.split("/collections", 1)[1].strip("/").split("/")
+        if what == [""]: return r.fulfill(json={"items": [{"group": "frame", "label": "Albums"}]})
+        if len(what) == 1: return r.fulfill(json={"ready": True, "items": [{"name": n, "count": len(p)} for n, p in self.albums.items()]})
+        what = what[1]
+        if what == "show":
+            for j in self.jobs:
+                if j["state"] == "running": j["progress"] += 40
+                if j["state"] == "running" and j["progress"] >= 100:
+                    j.update(state="done", stop=False)
+                    for p in self.albums[q["name"]].values(): p["caption"] = p["caption"] or "Written by the server"
+            return r.fulfill(json={"items": [{"id": i, "caption": p["caption"]} for i, p in self.albums[q["name"]].items()], "jobs": self.jobs,
+                "actions": [{"id": "all", "label": "Caption everything", "button": "Go", "hint": "Every picture.", "fields": [
+                    {"id": "words", "label": "Words", "type": "text", "value": ""}, {"id": "n", "label": "How many", "type": "number", "value": 3},
+                    {"id": "place", "label": "Where", "type": "choice", "value": "end", "options": [{"id": "start", "label": "Before"}, {"id": "end", "label": "After"}]},
+                    {"id": "sure", "label": "Again", "type": "bool", "value": True}]}]})
+        if what == "file":
+            p = self.albums[q["name"]][q["id"]]
+            self.asked.append(("file", q.get("small", "")))
+            return r.fulfill(body=p["data"], content_type="image/png")
+        if what == "add":
+            raw = r.request.post_data_buffer
+            field = lambda n: re.search(rb'name="' + n + rb'"\r\n\r\n(.*?)\r\n', raw, re.S).group(1).decode()
+            if self.refuse: return r.fulfill(status=400, json={"detail": "This picture is refused"})
+            name = field(b"name"); album = self.albums.setdefault(name, {}) if field(b"create") == "true" else self.albums[name]
+            album[f"p{len(album) + 1}.png"] = {"caption": "", "data": self.files[re.search(rb'filename="(.*?)"', raw).group(1).decode()]}
+            return r.fulfill(json={"name": name, "count": len(album)})
+        b = r.request.post_data_json; self.asked.append((what, b))
+        if what == "describe": return r.fulfill(json={"text": "A plain square"})
+        if what == "caption": self.albums[b["name"]][b["id"]]["caption"] = b["text"]
+        if what == "remove": [self.albums[b["name"]].pop(i) for i in b["ids"]]
+        if what == "stop": self.jobs[0].update(state="stopped", stop=False)
+        if what == "action":
+            self.jobs.insert(0, {"id": f"j{len(self.jobs)}", "label": "Captions", "state": "running", "detail": "1 of 2", "progress": 10, "stop": True})
+            return r.fulfill(json={"message": "On its way"})
+        r.fulfill(json={})
+
+
+def scenario(browser, errors):
+    c = browser.new_context(service_workers="block", viewport={"width": 420, "height": 800}, has_touch=True, is_mobile=True)
+    c.add_cookies([{"name": "stand-session", "value": who, "url": site}])
+    g = c.new_page(); g.set_default_timeout(8000)
+    g.on("pageerror", lambda e: errors.append(str(e)))
+    g.on("console", lambda m: errors.append(m.text) if m.type == "error" and "400" not in m.text else None)
+    albums = Albums()
+    g.route("**/api/harness/creations/discreet", lambda r: r.fulfill(json={"groups": []}))
+    g.route(re.compile(r"/api/harness/collections"), albums.answer)
+    g.goto(site + "/"); expect(g.locator(".composer textarea")).to_be_visible()
+    shot = lambda name: g.screenshot(path=str(out / f"collections-{name}.png"))
+    try: steps(g, c, shot, albums)
+    except Exception: shot("failed"); raise
+
+
+def steps(g, c, shot, albums):
+    paint = lambda color: base64.b64decode(g.evaluate("""(color) => { const c = document.createElement('canvas'); c.width = 600; c.height = 400; const x = c.getContext('2d');
+        x.fillStyle = color; x.fillRect(0, 0, 600, 400); return c.toDataURL('image/png').split(',')[1]; }""", color))
+    now, made = int(time.time() * 1000), {}
+    for i, (ident, name, kind, data) in enumerate([("one", "one.png", "image/png", paint("#3a7")), ("two", "two.png", "image/png", paint("#c33")), ("notes", "notes.txt", "text/plain", b"Text")]):
+        put(f"attachments/{ident}", data, kind, name); albums.files[name] = data
+        made[ident] = {"id": ident, "title": name, "filename": name, "type": kind, "size": len(data), "attachment": ident, "source": "images", "createdAt": now - i * 1000, "updatedAt": now}
+        put(f"entities/creation/{ident}", made[ident])
+    put("entities/conversation/conv", {"id": "conv", "title": "Pictures", "createdAt": now, "updatedAt": now,
+        "messages": [{"role": "user", "content": "Go"}, {"role": "assistant", "content": "Here", "creations": list(made.values())}]})
+    toast, dialog, cells = g.locator(".toast"), g.locator(".dialog"), g.locator(".cell")
+
+    # From a conversation, in one that is there; a document has no such button.
+    g.goto("about:blank"); g.goto(site + "/#/c/conv")
+    g.locator(".made-image").first.tap(); g.locator('.image-tools button[title="Add to Albums"]').tap(); expect(dialog).to_contain_text("0 pictures"); shot("1-add")
+    dialog.locator(".item", has_text="Sea").tap(); expect(toast).to_have_text("Added to Sea.")
+    assert list(albums.albums["Sea"]) == ["p1.png"]
+    g.keyboard.press("Escape"); expect(g.locator(".image-full")).to_have_count(0)
+    g.locator(".file-row .label", has_text="notes.txt").tap(); expect(g.locator(".page-text")).to_be_visible(); expect(g.locator('.image-tools button[title="Add to Albums"]')).to_have_count(0); g.keyboard.press("Escape")
+
+    # Several at once, in a new one; the document chosen with them is left out. A refusal is told.
+    g.goto(site + "/#/library/creations"); expect(cells).to_have_count(3)
+    g.locator('button[title="Select several"]').tap(); g.locator(".bulk-bar").get_by_text("All").tap(); g.locator('.bulk-bar button[title="Add to Albums"]').tap()
+    dialog.locator("input").fill("Garden"); dialog.locator(".btn", has_text="Create").tap(); expect(toast).to_have_text("2 pictures added to Garden."); expect(g.locator(".bulk-bar")).to_be_hidden()
+    albums.refuse = True
+    g.locator(".cell-open", has_text="one.png").tap(); g.locator('.image-tools button[title="Add to Albums"]').tap(); dialog.locator(".item", has_text="Sea").tap(); expect(toast).to_have_text("This picture is refused")
+    albums.refuse = False; g.keyboard.press("Escape")
+
+    # Its tab, its pictures; a long press opens the menu of one.
+    g.locator(".chip", has_text="Albums").tap(); expect(g.locator(".card.list .item")).to_have_count(2); shot("2-names")
+    g.locator(".item", has_text="Garden").tap(); expect(cells).to_have_count(2); expect(cells.first.locator("img")).to_be_visible(); expect(cells.first).to_contain_text("No caption")
+    assert ("file", "1") in albums.asked and ("file", "") not in albums.asked            # small copies only
+    touch = c.new_cdp_session(g)
+    def hold(n):
+        b = cells.nth(n).bounding_box()
+        touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": b["x"] + 40, "y": b["y"] + 40}]}); g.wait_for_timeout(700)
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []}); g.wait_for_timeout(100)
+    hold(0); expect(dialog).to_contain_text("Generate the caption"); shot("3-menu")
+    dialog.locator(".item", has_text="Add a caption").tap(); dialog.locator("textarea").fill("My own words"); dialog.locator(".btn", has_text="Save").tap(); expect(cells.first).to_contain_text("My own words")
+    hold(1); dialog.locator(".item", has_text="Generate the caption").tap(); expect(dialog.locator("textarea")).to_have_value("A plain square"); shot("4-caption")
+    assert albums.albums["Garden"]["p2.png"]["caption"] == ""                            # proposed, not kept
+    dialog.locator(".btn", has_text="Cancel").tap()
+
+    # The server's own button, its fields, its work in progress to the end; then what it wrote.
+    g.locator(".col-actions .chip", has_text="Caption everything").tap(); dialog.locator("input[type=text]").fill("blue"); shot("5-action")
+    dialog.locator(".btn", has_text="Go").tap(); expect(toast).to_have_text("On its way")
+    assert ("action", {"name": "Garden", "action": "all", "values": {"words": "blue", "n": 3, "place": "end", "sure": True}}) in albums.asked
+    expect(g.locator(".col-job")).to_contain_text("1 of 2"); expect(g.locator(".col-job [role=progressbar]")).to_be_visible(); shot("6-job")
+    expect(g.locator(".col-job")).to_contain_text("Done", timeout=15000); expect(cells.nth(1)).to_contain_text("Written by the server"); shot("7-done")
+    g.locator(".col-actions .chip").tap(); dialog.locator(".btn", has_text="Go").tap(); g.locator('.col-job button[title="Stop"]').first.tap(); expect(g.locator(".col-job").first).to_contain_text("Stopped")
+
+    # Taken out, after asking.
+    hold(0); dialog.locator(".item", has_text="Take out").tap(); dialog.locator(".btn", has_text="Take out").tap(); expect(cells).to_have_count(1)
+    g.reload(); expect(cells).to_have_count(1); expect(g.locator(".chip.on")).to_have_text("Albums")
+
+
+stand = subprocess.Popen([sys.executable, "-B", str(pathlib.Path(o.store) / "tools/stand.py"), "--port", str(o.port), "--web", str(HERE)])
+errors, failed = [], None
+try:
+    for _ in range(100):
+        try: urllib.request.urlopen(site + "/stand/asked"); break
+        except OSError: time.sleep(.1)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=o.chrome)
+        try: scenario(browser, errors)
+        except Exception as e: failed = e
+        browser.close()
+finally:
+    stand.terminate(); stand.wait()
+if failed or errors:
+    print("FAILED", failed or "", *errors, sep="\n"); sys.exit(1)
+print("OK: collections of pictures. Captures in", out)

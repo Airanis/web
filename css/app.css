@@ -240,7 +240,7 @@ pre.raw { white-space: pre-wrap; word-break: break-word; font-size: 13px; margin
 .tile .desc { font-size: 13px; color: var(--muted); }
 
 /* Dialogs */
-.dialog-back { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: grid; place-items: center; z-index: 50; padding: 12px; }
+.dialog-back { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: grid; place-items: center; z-index: 61; padding: 12px; }
 .dialog {
   background: var(--surface); border: 1px solid var(--line); border-radius: 18px; width: min(680px, 100%); max-height: 92dvh;
   display: flex; flex-direction: column;
@@ -252,7 +252,7 @@ pre.raw { white-space: pre-wrap; word-break: break-word; font-size: 13px; margin
 .form-field label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 4px; }
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--primary); color: var(--on-primary);
-  padding: 10px 16px; border-radius: 12px; z-index: 60; max-width: 90vw;
+  padding: 10px 16px; border-radius: 12px; z-index: 62; max-width: 90vw;
 }
 .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -3px; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -315,6 +315,17 @@ a.chip { text-decoration: none; }
 .item-text.on .item-title { color: var(--accent); }
 .item:has(> .item-text.on) { background: var(--surface2); }
 .row.end { justify-content: flex-end; }
+/* Collections of pictures (collect.js, collections.js) */
+.col-names { max-height: 44vh; overflow-y: auto; }
+.col-add:empty { display: none; }
+.col-actions { margin-bottom: 12px; }
+.col-actions:empty { display: none; }
+.col-job { margin-bottom: 12px; }
+.col-job .bar { margin-top: 10px; }
+.col-job.failed .item-sub { color: var(--danger); }
+.col-form label { display: block; margin-top: 12px; }
+.col-form label.row { display: flex; }
+.col-form label > span { display: block; margin-bottom: 4px; font-size: 14px; }
 .bulk-bar { position: sticky; top: 8px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .bulk-bar[hidden] { display: none; }
 .bulk-count { font-size: 14px; }

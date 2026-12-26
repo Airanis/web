@@ -44,7 +44,7 @@ function next() {
 
 async function make(f) {
   if (isImage(f)) {
-    const b = await f.load();
+    const b = await (f.small || f.load)();
     const bitmap = await createImageBitmap(b);
     const scale = Math.min(1, SIDE / Math.min(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
@@ -123,16 +123,25 @@ async function show(f, files) {
   await showPages(near, near.indexOf(f));
 }
 
+/** The finger still down after a long press: lifted, its click goes to nothing (a menu may have opened under it). */
+function unclicked() {
+  const drop = (e) => { e.stopPropagation(); e.preventDefault(); };
+  const over = () => { for (const k of ["pointerup", "pointercancel"]) document.removeEventListener(k, over, true); setTimeout(() => document.removeEventListener("click", drop, true), 60); };
+  document.addEventListener("click", drop, true);
+  for (const k of ["pointerup", "pointercancel"]) document.addEventListener(k, over, true);
+}
+
 /** The button that starts choosing files of [view] (a fileView with [bulk]). */
 export const selectButton = (view) => iconButton("check", t("select"), () => view.select());
 
 /**
  * [files]: {key, name, type, size, at, sub, load() -> Blob, actions: [buttons]}. With [picked] (a Map key -> file), a
  * touch chooses instead of opening, and [onpick] is told. [bulk]: what can be done to several files at once,
- * [{icon, label, danger, run(files) -> false to keep them chosen}]; a long press (Ctrl or Shift and a click) or
- * .select() starts choosing.
+ * [{icon, label, danger, hidden(), run(files) -> false to keep them chosen}]; a long press (Ctrl or Shift and a click) or
+ * .select() starts choosing. [onhold](file): a long press, or a right click, asks this instead. A file's [label] shows in
+ * place of its name.
  */
-export function fileView(files, { picked = null, onpick = null, bulk = null } = {}) {
+export function fileView(files, { picked = null, onpick = null, bulk = null, onhold = null } = {}) {
   const root = h("div"), body = h("div"), bar = h("div", { class: "bulk-bar", role: "toolbar", hidden: true });
   root.append(bar, body);
   let shown = PAGE, chosen = null, last = -1, held = 0, justHeld = false, working = false;
@@ -140,7 +149,8 @@ export function fileView(files, { picked = null, onpick = null, bulk = null } = 
 
   const begin = (f = null) => { chosen = new Map(f ? [[f.key, f]] : []); last = f ? files.indexOf(f) : -1; draw(); };
   const end = () => { chosen = null; draw(); };
-  root.select = () => { if (bulk && !chosen) begin(); else if (chosen && !working) end(); };
+  root.choosing = () => !!chosen;
+  root.select = (f = null) => { if (bulk && !chosen) begin(f); else if (chosen && !working) end(); };
 
   function drawBar() {
     bar.hidden = !chosen;
@@ -148,7 +158,7 @@ export function fileView(files, { picked = null, onpick = null, bulk = null } = 
     const all = chosen.size === files.length;
     clear(bar).append(iconButton("close", t("cancel"), () => { if (!working) end(); }, "small"), h("span", { class: "bulk-count", text: t("n_selected", { n: chosen.size }) }),
       h("button", { class: "chip small", text: t(all ? "select_none" : "select_all"), onclick: () => { if (working) return; chosen = new Map(all ? [] : files.map((f) => [f.key, f])); draw(); } }),
-      h("span", { class: "bulk-actions" }, working ? h("span", { class: "spinner" }) : bulk.map((a) => {
+      h("span", { class: "bulk-actions" }, working ? h("span", { class: "spinner" }) : bulk.filter((a) => !a.hidden?.()).map((a) => {
         const b = iconButton(a.icon, a.label, async () => {
           working = true; drawBar();
           let done;
@@ -185,18 +195,18 @@ export function fileView(files, { picked = null, onpick = null, bulk = null } = 
       const b = h("button", { ...attrs, class: `${attrs.class} ${on(f) ? "on" : ""}`, "aria-pressed": choosing() ? String(on(f)) : null, onclick: (e) => touch(f, b, e) }, kids);
       if (bulk) {
         const stop = () => clearTimeout(held);
-        b.addEventListener("pointerdown", (e) => { justHeld = false; stop(); if (e.pointerType === "touch" && !chosen) held = setTimeout(() => { justHeld = true; navigator.vibrate?.(15); begin(f); }, 500); });
+        b.addEventListener("pointerdown", (e) => { justHeld = false; stop(); if (e.pointerType === "touch" && !chosen) held = setTimeout(() => { justHeld = true; navigator.vibrate?.(15); if (onhold) { unclicked(); onhold(f); } else begin(f); }, 500); });
         for (const k of ["pointerup", "pointermove", "pointercancel", "pointerleave"]) b.addEventListener(k, (e) => { if (k !== "pointermove" || Math.hypot(e.movementX, e.movementY) > 3) stop(); });
-        b.addEventListener("contextmenu", (e) => { if (e.pointerType === "touch") e.preventDefault(); });
+        b.addEventListener("contextmenu", (e) => { if (e.pointerType === "touch") e.preventDefault(); else if (onhold && !chosen) { e.preventDefault(); onhold(f); } });
       }
       return b;
     };
-    const sub = (f) => [f.sub, fileSize(f.size || 0), when(f.at)].filter(Boolean).join(" · ");
+    const sub = (f) => [f.sub, f.size === undefined ? "" : fileSize(f.size || 0), when(f.at)].filter(Boolean).join(" · ");
     if (list) body.append(h("div", { class: "card list" }, some.map((f) => h("div", { class: "item" },
-      icon(isImage(f) ? "image" : "file"), open(f, { class: "item-text" }, h("span", { class: "item-title", text: f.name }), h("span", { class: "item-sub", text: sub(f) })),
+      icon(isImage(f) ? "image" : "file"), open(f, { class: "item-text" }, h("span", { class: "item-title", text: f.label || f.name }), h("span", { class: "item-sub", text: sub(f) })),
       chosen ? null : h("span", { class: "item-actions" }, f.actions || [])))));
     else body.append(h("div", { class: "gallery files" }, some.map((f) => h("div", { class: "cell" },
-      open(f, { class: "cell-open", title: `${f.name}\n${sub(f)}`, "aria-label": f.name }, thumb(f), h("span", { class: "caption", text: f.name })),
+      open(f, { class: "cell-open", title: `${f.label || f.name}\n${sub(f)}`, "aria-label": f.label || f.name }, thumb(f), h("span", { class: "caption", text: f.label || f.name })),
       f.actions?.length && !choosing() ? h("div", { class: "cell-actions" }, f.actions) : null))));
     if (files.length > shown) body.append(h("div", { class: "row", style: { marginTop: "12px" } },
       h("button", { class: "btn secondary", text: t("show_more", { n: files.length - shown }), onclick: () => { shown += PAGE; draw(); } })));

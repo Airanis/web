@@ -99,7 +99,9 @@ export function dialog({ title = "", body, buttons = [] }) {
       class: `btn ${b.kind || ""}`, text: b.label,
       onclick: async () => { const v = b.value ? await b.value() : b.result; if (v !== undefined) close(v); },
     })));
-    back = h("div", { class: "dialog-back", onclick: (e) => { if (e.target === back) close(null); } },
+    // Beside the dialog: a touch that began there (not the finger that lifts after the long press which opened it).
+    let outside = false;
+    back = h("div", { class: "dialog-back", onpointerdown: (e) => { outside = e.target === back; }, onclick: (e) => { if (outside && e.target === back) close(null); } },
       h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": title },
         title ? h("header", { text: title }) : null, h("div", { class: "body" }, body), buttons.length ? foot : null));
     root.append(back);
