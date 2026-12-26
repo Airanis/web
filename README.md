@@ -164,7 +164,7 @@ app.example.org {
         }
     }
     handle {
-        header Content-Security-Policy "default-src 'self'; connect-src 'self'; img-src 'self' blob: data: https:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+        header Content-Security-Policy "default-src 'self'; connect-src 'self'; img-src 'self' blob: data: https:; media-src 'self' blob:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
         header Cache-Control no-cache          # small files, checked again each time: an update shows at once
         root * /srv/airanis-web
         file_server

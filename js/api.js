@@ -225,6 +225,16 @@ export async function putAttachment(id, file, name) {
     headers: { "Content-Type": file.type || "application/octet-stream", "X-Airanis-Filename": enc(name || file.name || "file") } });
 }
 
+let discreet = null;
+/** Tool groups whose creations stay hidden until asked for (harness creations.py): a Set. The last one known when the
+ *  server does not answer; none with a server that has no such setting. */
+export async function discreetGroups() {
+  const KEY = "airanis.discreet";
+  if (discreet) return discreet;
+  try { discreet = new Set((await json(`${config.harnessPath}/creations/discreet`)).groups || []); localStorage.setItem(KEY, JSON.stringify([...discreet])); return discreet; }
+  catch (e) { return new Set(e.status === 404 ? [] : JSON.parse(localStorage.getItem(KEY) || "[]")); }
+}
+
 export async function removeAttachment(id) {
   return json(`${config.storePath}/attachments/${enc(id)}`, { method: "DELETE" });
 }

@@ -2,6 +2,15 @@
 
 The server's changes are in [harness](https://github.com/Airanis/harness/blob/main/CHANGELOG.md).
 
+## Not released yet
+
+- A picture, video or document opened from a conversation: swipe, or the arrow keys, for those before and after it. The
+  same in the library, the creations and the vault.
+- Library, creations and vault: choose several files (long press, Ctrl or Shift and a click, or the button) to attach them to
+  a new chat, send them to another app, download them, put them in the vault or delete them.
+- Creations of the tools the server calls discreet are hidden until asked for (server to come).
+- Videos play in the page: add `media-src 'self' blob:` to your Content-Security-Policy (README).
+
 ## 0.2.0
 
 With a server, this version needs the gateway 0.3 and its `[web_session]` (see "Coming from an earlier version" in the

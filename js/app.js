@@ -145,7 +145,7 @@ function view(title, opts) {
   return body;
 }
 
-function showChat(conv, prompt = "") {
+function showChat(conv, prompt = "", files = []) {
   clear(main);
   const actions = [];
   if (!conv.sharedOwner && !config.local) actions.push(iconButton("share", t("share"), async () => {
@@ -176,7 +176,7 @@ function showChat(conv, prompt = "") {
   const body = h("div", { style: { flex: "1", minHeight: "0" } });
   main.append(bar, body);
   chat.render(body, conv, {
-    projects: conv.sharedOwner ? sharing.shared.projects : state.projects, prompt, saved: () => state.conversations.has(conv.id),
+    projects: conv.sharedOwner ? sharing.shared.projects : state.projects, prompt, files, saved: () => state.conversations.has(conv.id),
     refresh: async () => { const news = await sharing.refresh(conv, () => chat.busy(conv) || saving.get(conv.id)?.pending); if (news) { sharing.seen(conv.id); drawDrawer(); } return news; },
     save: (c) => { save(c); kept(); bar.querySelector("h1").textContent = c.title || config.name; if (bar.isConnected && location.hash !== `#/c/${encodeURIComponent(c.id)}`) history.replaceState(null, "", `#/c/${encodeURIComponent(c.id)}`); },
     changed: () => drawDrawer(),
@@ -226,12 +226,12 @@ const navCtx = {
   state, go, save, refresh: () => drawDrawer(),
   apps: (all = false) => loadApps(false, all),
   reload: async () => { await loadConversations(); drawDrawer(); },
-  newChat: (projectId) => {
+  newChat: (projectId, files = []) => {
     const conv = chat.newConversation();
     conv.projectId = projectId || null;
     const theirs = state.projects.has(projectId) ? null : sharing.shared.projects.get(projectId);
     if (theirs) Object.assign(conv, { sharedOwner: theirs.sharedOwner, sharedOwnerName: theirs.sharedOwnerName });
-    state.drafts.set(conv.id, { conv, prompt: "" });
+    state.drafts.set(conv.id, { conv, prompt: "", files });
     go(`#/new/${encodeURIComponent(conv.id)}`);
   },
 };
@@ -299,7 +299,7 @@ function route() {
   const id = decodeURIComponent(arg.split("?")[0]);          // the links of mentions say more after "?"
   drawDrawer();
   if ((kind === "c" || kind === "chat") && state.conversations.has(id)) showChat(state.conversations.get(id));
-  else if (kind === "new" && state.drafts.has(id)) { const d = state.drafts.get(id); showChat(d.conv, d.prompt); }
+  else if (kind === "new" && state.drafts.has(id)) { const d = state.drafts.get(id); showChat(d.conv, d.prompt, d.files); }
   else if (kind === "apps") showApps();
   else if (kind === "app") showApp(id);
   else if (kind === "p") showPage(id);

@@ -13,9 +13,20 @@ import { prefs, location } from "./prefs.js";
 import * as sentView from "./sent.js";
 import * as sharing from "./sharing.js";
 import * as commands from "./commands.js";
+import { family, opens } from "./viewer.js";
 
 const REFRESH_MS = 8000;             // a shared conversation on screen: how often what the others wrote is looked for
 const open = new WeakMap();          // conversation on screen -> {busy(), redraw()}
+
+const urls = new WeakMap();          // picture sent from this page -> its address
+/** A file sent with a message: the picture itself, or its name; a touch opens it when this page still has it. */
+function sentFile(name, file) {
+  const page = file && { name, type: file.type, load: async () => file };
+  if (!page || !family(page)) return h("span", { class: "chip small", text: name });
+  if (!file.type.startsWith("image/")) return opens(h("button", { class: "chip small", text: name }), page);
+  if (!urls.has(file)) urls.set(file, URL.createObjectURL(file));
+  return opens(h("button", { class: "sent-image", title: t("enlarge"), "aria-label": name }, h("img", { src: urls.get(file), alt: name })), { ...page, src: () => urls.get(file) });
+}
 
 /** An answer is being written in it. */
 export function busy(conv) { return !!open.get(conv)?.busy(); }
@@ -208,6 +219,7 @@ export function render(root, conv, ctx) {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && window.matchMedia("(pointer: fine)").matches) { e.preventDefault(); if (!controller) send(); }
   });
   if (ctx.prompt) field.value = ctx.prompt;
+  if (ctx.files?.length) add(ctx.files.splice(0));       // from the library, a creation, the vault: attached, not sent
   fit();
 
   const atBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
@@ -233,7 +245,7 @@ export function render(root, conv, ctx) {
   function messageView(m, i) {
     const by = m.role === "user" ? author(m) : null;
     if (m.role === "user") return h("div", { class: `msg user ${by && !by.me ? "other" : ""}` }, by && !by.me ? h("div", { class: "msg-author", text: by.name }) : null, m.content,
-      m.files?.length ? h("div", { class: "msg-files" }, m.files.map((n) => h("span", { class: "chip small", text: n }))) : null);
+      m.files?.length ? h("div", { class: "msg-files" }, m.files.map((n) => sentFile(n, commands.given(m).find((f) => f.name === n)))) : null);
     const el = h("div", { class: `msg assistant ${m.failed ? "failed" : ""}` });
     fill(el, m, i);
     return el;

@@ -66,6 +66,9 @@ export const ICONS = {
   image: "M19,19H5V5H19M19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3M13.96,12.29L11.21,15.83L9.25,13.47L6.5,17H17.5L13.96,12.29Z",
   share: "M18,16.08C17.24,16.08 16.56,16.38 16.04,16.85L8.91,12.7C8.96,12.47 9,12.24 9,12C9,11.76 8.96,11.53 8.91,11.3L15.96,7.19C16.5,7.69 17.21,8 18,8A3,3 0 0,0 21,5A3,3 0 0,0 18,2A3,3 0 0,0 15,5C15,5.24 15.04,5.47 15.09,5.7L8.04,9.81C7.5,9.31 6.79,9 6,9A3,3 0 0,0 3,12A3,3 0 0,0 6,15C6.79,15 7.5,14.69 8.04,14.19L15.16,18.34C15.11,18.55 15.08,18.77 15.08,19C15.08,20.61 16.39,21.91 18,21.91C19.61,21.91 20.92,20.61 20.92,19A2.92,2.92 0 0,0 18,16.08Z",
   branch: "M13,14C9.64,14 8.54,15.35 8.18,16.24C9.25,16.7 10,17.76 10,19A3,3 0 0,1 7,22A3,3 0 0,1 4,19C4,17.69 4.83,16.58 6,16.17V7.83C4.83,7.42 4,6.31 4,5A3,3 0 0,1 7,2A3,3 0 0,1 10,5C10,6.31 9.17,7.42 8,7.83V13.12C8.88,12.47 10.16,12 12,12C14.67,12 15.56,10.66 15.85,9.77C14.77,9.32 14,8.25 14,7A3,3 0 0,1 17,4A3,3 0 0,1 20,7C20,8.34 19.12,9.5 17.91,9.86C17.65,11.29 16.68,14 13,14M7,18A1,1 0 0,0 6,19A1,1 0 0,0 7,20A1,1 0 0,0 8,19A1,1 0 0,0 7,18M7,4A1,1 0 0,0 6,5A1,1 0 0,0 7,6A1,1 0 0,0 8,5A1,1 0 0,0 7,4M17,6A1,1 0 0,0 16,7A1,1 0 0,0 17,8A1,1 0 0,0 18,7A1,1 0 0,0 17,6Z",
+  close: "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
+  eye: "M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17M12,4.5C7,4.5 2.73,7.61 1,12C2.73,16.39 7,19.5 12,19.5C17,19.5 21.27,16.39 23,12C21.27,7.61 17,4.5 12,4.5Z",
+  eyeoff: "M11.83,9L15,12.16C15,12.11 15,12.05 15,12A3,3 0 0,0 12,9C11.94,9 11.89,9 11.83,9M7.53,9.8L9.08,11.35C9.03,11.56 9,11.77 9,12A3,3 0 0,0 12,15C12.22,15 12.44,14.97 12.65,14.92L14.2,16.47C13.53,16.8 12.79,17 12,17A5,5 0 0,1 7,12C7,11.21 7.2,10.47 7.53,9.8M2,4.27L4.28,6.55L4.73,7C3.08,8.3 1.78,10 1,12C2.73,16.39 7,19.5 12,19.5C13.55,19.5 15.03,19.2 16.38,18.66L16.81,19.08L19.73,22L21,20.73L3.27,3M12,7A5,5 0 0,1 17,12C17,12.64 16.87,13.26 16.64,13.82L19.57,16.75C21.07,15.5 22.27,13.86 23,12C21.27,7.61 17,4.5 12,4.5C10.6,4.5 9.26,4.75 8,5.2L10.17,7.35C10.74,7.13 11.35,7 12,7Z",
   delete: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
 };
 
@@ -106,66 +109,6 @@ export function dialog({ title = "", body, buttons = [] }) {
   });
   promise.close = (v = null) => closer(v);
   return promise;
-}
-
-/**
- * A picture over the whole page, to zoom: pinch or wheel (up to 5×), double tap (2.5× where touched, again to fit), drag
- * when zoomed. A tap or Escape closes it. [buttons]: shown in the corner. Resolves once closed.
- */
-export function showImage(src, { alt = "", buttons = [] } = {}) {
-  if (!src) return Promise.resolve();
-  return new Promise((resolve) => {
-    const MAX = 5, DOUBLE = 2.5, SLOP = 8;
-    let k = 1, x = 0, y = 0, moved = false, tap = 0;
-    const fingers = new Map();
-    const img = h("img", { src, alt, draggable: "false" });
-    const back = h("div", { class: "image-full", role: "dialog", "aria-modal": "true", "aria-label": alt }, img,
-      buttons.length ? h("div", { class: "image-tools" }, buttons) : null);
-    const close = () => { clearTimeout(tap); back.remove(); document.removeEventListener("keydown", key); resolve(); };
-    const key = (e) => { if (e.key === "Escape") close(); };
-    const place = () => {
-      // Never an empty edge once zoomed: the drawn picture (object-fit: contain) covers the page or stays centred.
-      const W = img.clientWidth, H = img.clientHeight, fit = Math.min(W / (img.naturalWidth || W), H / (img.naturalHeight || H));
-      const mx = Math.max(0, ((img.naturalWidth || W) * fit * k - back.clientWidth) / 2), my = Math.max(0, ((img.naturalHeight || H) * fit * k - back.clientHeight) / 2);
-      x = Math.min(mx, Math.max(-mx, x)); y = Math.min(my, Math.max(-my, y));
-      img.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
-      back.classList.toggle("zoomed", k > 1);
-    };
-    const zoom = (to, cx, cy) => {        // the point under (cx, cy) stays under it
-      const r = back.getBoundingClientRect(), px = cx - r.left - r.width / 2, py = cy - r.top - r.height / 2;
-      const next = Math.min(MAX, Math.max(1, to)), f = next / k;
-      x = px - (px - x) * f; y = py - (py - y) * f; k = next;
-      place();
-    };
-    const span = () => {
-      const [a, b] = [...fingers.values()];
-      return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    };
-    back.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(".image-tools")) return;
-      if (!fingers.size) moved = false; else moved = true;
-      if (fingers.size < 2) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
-      back.setPointerCapture(e.pointerId);
-    });
-    back.addEventListener("pointermove", (e) => {
-      const p = fingers.get(e.pointerId);
-      if (!p) return;
-      const before = fingers.size === 2 ? span() : null, dx = e.clientX - p.x, dy = e.clientY - p.y;
-      if (!moved && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < SLOP) return;
-      moved = true; p.x = e.clientX; p.y = e.clientY;
-      if (before) { const now = span(); x += now.x - before.x; y += now.y - before.y; zoom(k * now.d / before.d, now.x, now.y); }
-      else if (k > 1) { x += dx; y += dy; place(); }
-    });
-    back.addEventListener("pointerup", (e) => {
-      if (!fingers.delete(e.pointerId) || moved || fingers.size || e.button) return;
-      if (tap) { clearTimeout(tap); tap = 0; zoom(k > 1 ? 1 : DOUBLE, e.clientX, e.clientY); }
-      else tap = setTimeout(close, 280);
-    });
-    back.addEventListener("pointercancel", (e) => fingers.delete(e.pointerId));
-    back.addEventListener("wheel", (e) => { e.preventDefault(); zoom(k * Math.exp(-e.deltaY / 400), e.clientX, e.clientY); }, { passive: false });
-    document.addEventListener("keydown", key);
-    document.body.append(back);
-  });
 }
 
 /** "5 minutes ago". */

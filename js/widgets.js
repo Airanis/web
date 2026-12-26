@@ -3,7 +3,8 @@
 //
 // handlers: {prompt(text)}: a list item carrying "prompt" was touched; {open(spec)}: an item opening a page.
 
-import { h, icon, iconButton, toast, showImage } from "./ui.js";
+import { h, icon, toast } from "./ui.js";
+import { family, opens } from "./viewer.js";
 import { mdElement } from "./md.js";
 import { blob } from "./api.js";
 import { t } from "./config.js";
@@ -37,8 +38,7 @@ function markdownWidget(d) {
   if (!image) return body;
   // "image": the picture above the text (a book's cover, a puzzle's figure…); touched, it opens large.
   const img = authImage(image);
-  return h("div", {}, h("button", { class: `md-image${d.wide ? " wide" : ""}`, title: t("enlarge"), "aria-label": t("enlarge"),
-    onclick: () => showImage(img.src) }, img), body);
+  return h("div", {}, opens(h("button", { class: `md-image${d.wide ? " wide" : ""}`, title: t("enlarge"), "aria-label": t("enlarge") }, img), picturePage(img, image)), body);
 }
 
 function list(d, { prompt, open } = {}) {
@@ -152,13 +152,17 @@ export function authImage(src, alt = "", item = null) {
   return img;
 }
 
+/** The page of a picture drawn as [img] (viewer.js); [item]: the file behind it, when it can be downloaded. */
+const picturePage = (img, src, name = "", item = null) => ({ name, type: "image/*", src: () => img.src,
+  load: item || src.startsWith("/") ? () => blob(item || { url: src }) : null });
+
 function gallery(d, { prompt, open } = {}) {
   return h("div", { class: "gallery" }, (d.items || []).slice(0, 60).map((it) => {
     const act = it.open && open ? () => open(it.open) : it.prompt && prompt ? () => prompt(it.prompt)
       : /^https?:\/\//.test(it.url || "") ? () => window.open(it.url, "_blank", "noopener") : null;
-    const img = authImage(String(it.image || it.url || ""), it.title || "");
-    return h("div", { class: "cell", onclick: act || (() => showImage(img.src, { alt: it.title || "" })) }, img,
-      it.title ? h("div", { class: "caption", text: it.title }) : null);
+    const src = String(it.image || it.url || ""), img = authImage(src, it.title || "");
+    const cell = h("div", { class: "cell", onclick: act }, img, it.title ? h("div", { class: "caption", text: it.title }) : null);
+    return act ? cell : opens(cell, picturePage(img, src, it.title || ""));
   }));
 }
 
@@ -177,10 +181,11 @@ function files(d) {
     const type = String(it.type || "");
     if (type.startsWith("image/")) {        // a picture a tool made: touched, it opens large
       const img = authImage(it.url || "", it.title || "", it);
-      return h("button", { class: "made-image", title: t("enlarge"), "aria-label": t("enlarge"), onclick: () => showImage(img.src, { alt: it.title || "",
-        buttons: [iconButton("download", t("download"), () => save(it))] }) }, img);
+      return opens(h("button", { class: "made-image", title: t("enlarge"), "aria-label": t("enlarge") }, img), picturePage(img, "", it.filename || it.title || "", it));
     }
-    return h("div", { class: "file-row" }, icon("file"), h("span", { class: "label", text: it.title || it.filename || "" }),
+    const name = it.title || it.filename || "", page = { name: it.filename || name, type, load: () => blob(it) };
+    return h("div", { class: "file-row" }, icon(type.startsWith("video/") ? "play" : "file"),
+      family(page) ? opens(h("button", { class: "label", text: name }), page) : h("span", { class: "label", text: name }),
       h("button", { class: "btn secondary", onclick: () => save(it) }, t("download")));
   }));
 }

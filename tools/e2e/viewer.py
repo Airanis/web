@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Swiping between the files of a conversation, choosing several files, creations hidden until asked for: in a real
+browser, with a finger, against the real store.
+
+  tools/e2e/viewer.py [--store ../store] [--chrome path/to/chrome] [--out captures/]
+"""
+import argparse, base64, json, pathlib, subprocess, sys, time, urllib.request
+from playwright.sync_api import expect, sync_playwright
+
+HERE = pathlib.Path(__file__).resolve().parent.parent.parent
+a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+a.add_argument("--store", default=str(HERE.parent / "store"))
+a.add_argument("--chrome", default=None)
+a.add_argument("--out", default="e2e-out")
+a.add_argument("--port", type=int, default=18937)
+o = a.parse_args()
+out = pathlib.Path(o.out); out.mkdir(parents=True, exist_ok=True)
+site = f"http://127.0.0.1:{o.port}"
+b64 = lambda x: base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip("=")
+who = f"{b64({'alg': 'none'})}.{b64({'sub': 'dora', 'groups': [], 'preferred_username': 'dora', 'name': 'Dora', 'exp': int(time.time()) + 9000})}.x"
+
+
+def put(path, data, kind="application/json", name=""):
+    data = data if isinstance(data, bytes) else json.dumps(data).encode()
+    urllib.request.urlopen(urllib.request.Request(f"{site}/api/store/{path}", method="PUT", data=data,
+        headers={"Authorization": "Bearer " + who, "Content-Type": kind, **({"X-Airanis-Filename": name} if name else {})}))
+
+
+def scenario(browser, errors):
+    c = browser.new_context(service_workers="block", viewport={"width": 420, "height": 800}, has_touch=True, is_mobile=True, accept_downloads=True)
+    c.add_cookies([{"name": "stand-session", "value": who, "url": site}])
+    g = c.new_page(); g.set_default_timeout(6000)
+    g.on("pageerror", lambda e: errors.append(str(e)))
+    g.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    g.route("**/api/harness/creations/discreet", lambda r: r.fulfill(json={"groups": ["studio"]}))
+    g.goto(site + "/"); expect(g.locator(".composer textarea")).to_be_visible()
+    shot = lambda name: g.screenshot(path=str(out / f"viewer-{name}.png"))
+    try:
+        steps(g, c, shot)
+    except Exception:
+        shot("failed"); raise
+
+
+def steps(g, c, shot):
+    paint = lambda color: base64.b64decode(g.evaluate("""(color) => { const c = document.createElement('canvas'); c.width = 600; c.height = 400; const x = c.getContext('2d');
+        x.fillStyle = color; x.fillRect(0, 0, 600, 400); return c.toDataURL('image/png').split(',')[1]; }""", color))
+    now, made = int(time.time() * 1000), {}
+    for i, (ident, name, kind, data, group) in enumerate([
+            ("one", "one.png", "image/png", paint("#3a7"), "images"), ("two", "two.png", "image/png", paint("#c33"), "images"),
+            ("clip", "clip.mp4", "video/mp4", b"not really a video", "images"), ("three", "three.png", "image/png", paint("#33c"), "images"),
+            ("notes", "notes.txt", "text/plain", b"First document", "office"), ("page", "page.html", "text/html", b"<h1>Second</h1><script>alert(1)</script>", "office"),
+            ("secret", "secret.png", "image/png", paint("#000"), "studio")]):
+        put(f"attachments/{ident}", data, kind, name)
+        made[ident] = {"id": ident, "title": name, "filename": name, "type": kind, "size": len(data), "attachment": ident, "source": group,
+                       "recipe": {"group": group, "tool": "make", "args": {}}, "createdAt": now - i * 1000, "updatedAt": now}
+        put(f"entities/creation/{ident}", made[ident])
+    say = lambda text, *ids: [{"role": "user", "content": "Go"}, {"role": "assistant", "content": text, "creations": [made[i] for i in ids]}]
+    put("entities/conversation/conv", {"id": "conv", "title": "Pictures", "createdAt": now, "updatedAt": now,
+        "messages": say("Here", "one", "two", "notes") + say("And", "clip", "three", "page")})
+
+    touch = c.new_cdp_session(g)
+    def finger(kind, x=None, y=400): touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if x is None else [{"x": x, "y": y}]})
+    def swipe(x0, x1, y1=400):
+        finger("touchStart", x0)
+        for k in range(1, 6): finger("touchMove", x0 + (x1 - x0) * k / 5, 400 + (y1 - 400) * k / 5)
+        finger("touchEnd"); g.wait_for_timeout(250)
+    count, big = g.locator(".page-count"), g.locator(".image-full img")
+
+    # The conversation: pictures and videos in their order, whatever the message; documents apart.
+    g.goto("about:blank"); g.goto(site + "/#/c/conv")
+    expect(g.locator(".made-image img")).to_have_count(3)
+    g.locator(".made-image").nth(1).tap(); expect(count).to_have_text("2 / 4"); expect(big).to_have_attribute("alt", "two.png"); shot("1-picture")
+    swipe(80, 340); expect(count).to_have_text("1 / 4"); expect(big).to_have_attribute("alt", "one.png")
+    swipe(80, 340); expect(count).to_have_text("1 / 4")                       # nothing before the first
+    swipe(200, 180); expect(count).to_have_text("1 / 4")                      # too short
+    swipe(340, 80); swipe(340, 80); expect(count).to_have_text("3 / 4")
+    expect(g.locator(".page-card")).to_contain_text("clip.mp4")               # unreadable: said, and the swipe goes on
+    swipe(340, 80); expect(count).to_have_text("4 / 4"); expect(big).to_have_attribute("alt", "three.png")
+    g.touchscreen.tap(210, 400); g.wait_for_timeout(120); g.touchscreen.tap(210, 400); g.wait_for_timeout(400)      # zoomed: a finger moves the picture
+    assert g.evaluate("document.querySelector('.image-full').classList.contains('zoomed')")
+    swipe(80, 340); expect(count).to_have_text("4 / 4")
+    g.keyboard.press("ArrowLeft"); expect(count).to_have_text("3 / 4"); g.keyboard.press("Escape"); expect(count).to_have_count(0)
+    g.locator(".file-row .label", has_text="notes.txt").tap(); expect(count).to_have_text("1 / 2"); expect(g.locator(".page-text")).to_have_text("First document")
+    swipe(340, 80); expect(g.locator(".page-text")).to_contain_text("<h1>Second</h1>"); shot("2-document")       # read, never run
+    with g.expect_download() as d: g.locator('.image-tools button[title="Download"]').tap()
+    assert d.value.suggested_filename == "page.html"
+    g.locator('.image-tools button[title="Close"]').tap(); expect(count).to_have_count(0)
+
+    # Creations: what the discreet tool made is not there, nor on the way of a swipe, until asked for; never remembered.
+    g.goto(site + "/#/library/creations"); expect(g.locator(".cell")).to_have_count(6)
+    g.locator(".cell-open", has_text="three.png").tap(); expect(count).to_have_text("4 / 4"); swipe(80, 340); expect(count).to_have_text("3 / 4"); g.keyboard.press("Escape")
+    g.locator('button[title="Show the hidden creations (1)"]').tap(); expect(g.locator(".cell")).to_have_count(7); shot("3-hidden-shown")
+    g.reload(); expect(g.locator(".cell")).to_have_count(6)
+
+    # Several files: a long press, then touches.
+    box = g.locator(".cell-open", has_text="one.png").bounding_box()
+    finger("touchStart", box["x"] + 40, box["y"] + 40); g.wait_for_timeout(700); finger("touchEnd"); g.wait_for_timeout(100)
+    bar = g.locator(".bulk-bar"); expect(bar).to_contain_text("1 selected"); expect(count).to_have_count(0)
+    g.locator(".cell-open", has_text="notes.txt").tap(); expect(bar).to_contain_text("2 selected"); shot("4-chosen")
+    names = []
+    g.on("download", lambda d: names.append(d.suggested_filename))
+    bar.locator('button[title="Download"]').tap(); expect(bar).to_be_hidden(); g.wait_for_timeout(300)
+    assert sorted(names) == ["notes.txt", "one.png"], names
+    g.locator('button[title="Select several"]').tap(); expect(bar.locator('button[title="Delete"]')).to_be_disabled()
+    for n in ("two.png", "clip.mp4"): g.locator(".cell-open", has_text=n).tap()
+    bar.locator('button[title="Delete"]').tap(); expect(g.locator(".dialog")).to_contain_text("(2)"); g.locator(".dialog .btn", has_text="Cancel").tap()
+    expect(bar).to_contain_text("2 selected")
+    bar.locator('button[title="Delete"]').tap(); g.locator(".dialog .btn", has_text="Delete").tap(); expect(g.locator(".cell")).to_have_count(4)
+    g.reload(); expect(g.locator(".cell")).to_have_count(4)
+    g.locator('button[title="Show as a list"]').tap(); g.locator('button[title="Select several"]').tap(); bar.get_by_text("All").tap(); expect(bar).to_contain_text("4 selected"); shot("5-list")
+    bar.get_by_text("None").tap(); g.locator(".item-text", has_text="one.png").tap(); g.locator(".item-text", has_text="notes.txt").tap()
+    bar.locator('button[title="Attach to a new chat"]').tap()
+    expect(g.locator(".chip.attachment")).to_have_count(2); g.wait_for_timeout(300)
+
+    # Sent: the picture shows in the message, and opens; the vault, last, by the same bar.
+    f = g.locator(".composer textarea"); f.fill("Look"); g.locator(".composer .send").tap()
+    expect(g.locator(".sent-image img")).to_be_visible(); g.locator(".sent-image").tap(); expect(big).to_be_visible(); g.keyboard.press("Escape")
+    g.goto(site + "/#/library/vault"); g.locator("input[type=password]").fill("abcd1234")
+    g.get_by_role("button", name="Create the vault").tap(); g.locator(".dialog .btn", has_text="OK").tap(); expect(g.get_by_role("button", name="Close the vault")).to_be_visible()
+    g.locator(".chip", has_text="Creations").tap(); g.locator('button[title="Select several"]').tap(); bar.get_by_text("All").tap(); bar.locator('button[title="Put in the vault"]').tap(); expect(bar).to_be_hidden()
+    g.locator(".chip", has_text="Vault").tap(); expect(g.locator(".item")).to_have_count(4)
+    g.locator('button[title="Select several"]').tap(); bar.get_by_text("All").tap(); bar.locator('button[title="Delete"]').tap(); g.locator(".dialog .btn", has_text="Delete").tap()
+    expect(g.locator(".muted", has_text="The vault is empty.")).to_be_visible()
+
+
+stand = subprocess.Popen([sys.executable, "-B", str(pathlib.Path(o.store) / "tools/stand.py"), "--port", str(o.port), "--web", str(HERE)])
+errors, failed = [], None
+try:
+    for _ in range(100):
+        try: urllib.request.urlopen(site + "/stand/asked"); break
+        except OSError: time.sleep(.1)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=o.chrome)
+        try: scenario(browser, errors)
+        except Exception as e: failed = e
+        browser.close()
+finally:
+    stand.terminate(); stand.wait()
+if failed or errors:
+    print("FAILED", failed or "", *errors, sep="\n"); sys.exit(1)
+print("OK: swiping, choosing several files, hidden creations. Captures in", out)

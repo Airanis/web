@@ -2,10 +2,11 @@
 // A thumbnail is made in the browser from the file itself, when its cell comes on screen, and kept in memory only: the
 // vault's are dropped when it closes, nothing decrypted is stored.
 
-import { h, icon, iconButton, clear, toast, dialog, showImage, ago } from "./ui.js";
+import { h, icon, iconButton, clear, toast, dialog, ago } from "./ui.js";
 import { config, t } from "./config.js";
 import * as api from "./api.js";
 import { saveBlob } from "./files.js";
+import { family, isText, showPages } from "./viewer.js";
 
 const SIDE = 360;                          // of a thumbnail, in pixels
 const MAX_IMAGE = 20 * 1024 * 1024;        // heavier: its type only
@@ -13,9 +14,6 @@ const MAX_TEXT = 512 * 1024;
 const PAGE = 90;                           // cells shown before "show more"
 const AT_ONCE = 3;                         // files read at the same time
 const KEPT = 300;
-
-const TEXT = /^(text\/|application\/(json|xml|x-yaml|toml))/;
-const TEXT_NAME = /\.(txt|md|csv|tsv|json|ya?ml|toml|xml|srt|vtt|log|ini|py|js|sh|css)$/i;
 
 const unit = (en, fr) => config.lang === "fr" ? fr : en;
 const fileSize = (n) => n > 1e6 ? `${(n / 1e6).toFixed(1)} ${unit("MB", "Mo")}` : n > 1e3 ? `${Math.round(n / 1e3)} ${unit("kB", "ko")}` : `${n} ${unit("B", "o")}`;
@@ -64,7 +62,7 @@ async function make(f) {
 /** Whether something of the file can be shown small (a picture, the first lines of a text). */
 function drawable(f) {
   if (isImage(f)) return (f.size || 0) <= MAX_IMAGE;
-  return (TEXT.test(f.type) || TEXT_NAME.test(f.name)) && (f.size || 0) <= MAX_TEXT;
+  return isText(f) && (f.size || 0) <= MAX_TEXT;
 }
 
 function thumbOf(f) {
@@ -118,48 +116,117 @@ export function viewButton(redraw) {
   return iconButton(list ? "apps" : "menu", t(list ? "as_gallery" : "as_list"), () => { localStorage.setItem(VIEW, list ? "gallery" : "list"); redraw(); });
 }
 
-/** A picture opens large, anything else is downloaded. */
-async function show(f) {
-  try {
-    const b = await f.load();
-    if (!isImage(f)) { saveBlob(b, f.name); return; }
-    const url = URL.createObjectURL(b);
-    await showImage(url, { alt: f.name, buttons: [iconButton("download", t("download"), () => saveBlob(b, f.name))] });
-    URL.revokeObjectURL(url);
-  } catch (e) { toast(`${t("unavailable")} (${e.message})`); }
+/** Opens [f] over the page; swiping goes along those of [files] of its kind. A sound is downloaded. */
+async function show(f, files) {
+  if (!family(f)) { try { saveBlob(await f.load(), f.name); } catch (e) { toast(`${t("unavailable")} (${e.message})`); } return; }
+  const near = files.filter((x) => family(x) === family(f));
+  await showPages(near, near.indexOf(f));
 }
+
+/** The button that starts choosing files of [view] (a fileView with [bulk]). */
+export const selectButton = (view) => iconButton("check", t("select"), () => view.select());
 
 /**
  * [files]: {key, name, type, size, at, sub, load() -> Blob, actions: [buttons]}. With [picked] (a Map key -> file), a
- * touch chooses instead of opening, and [onpick] is told.
+ * touch chooses instead of opening, and [onpick] is told. [bulk]: what can be done to several files at once,
+ * [{icon, label, danger, run(files) -> false to keep them chosen}]; a long press (Ctrl or Shift and a click) or
+ * .select() starts choosing.
  */
-export function fileView(files, { picked = null, onpick = null } = {}) {
-  const root = h("div");
-  let shown = PAGE;
-  const list = !picked && asList();
-  const draw = () => {
-    clear(root);
-    const some = files.slice(0, shown);
-    const touch = (f, el) => {
-      if (!picked) { show(f); return; }
-      if (picked.has(f.key)) picked.delete(f.key); else picked.set(f.key, f);
-      el.classList.toggle("on", picked.has(f.key)); el.setAttribute("aria-pressed", String(picked.has(f.key)));
+export function fileView(files, { picked = null, onpick = null, bulk = null } = {}) {
+  const root = h("div"), body = h("div"), bar = h("div", { class: "bulk-bar", role: "toolbar", hidden: true });
+  root.append(bar, body);
+  let shown = PAGE, chosen = null, last = -1, held = 0, justHeld = false, working = false;
+  const choosing = () => picked || chosen;
+
+  const begin = (f = null) => { chosen = new Map(f ? [[f.key, f]] : []); last = f ? files.indexOf(f) : -1; draw(); };
+  const end = () => { chosen = null; draw(); };
+  root.select = () => { if (bulk && !chosen) begin(); else if (chosen && !working) end(); };
+
+  function drawBar() {
+    bar.hidden = !chosen;
+    if (!chosen) return;
+    const all = chosen.size === files.length;
+    clear(bar).append(iconButton("close", t("cancel"), () => { if (!working) end(); }, "small"), h("span", { class: "bulk-count", text: t("n_selected", { n: chosen.size }) }),
+      h("button", { class: "chip small", text: t(all ? "select_none" : "select_all"), onclick: () => { if (working) return; chosen = new Map(all ? [] : files.map((f) => [f.key, f])); draw(); } }),
+      h("span", { class: "bulk-actions" }, working ? h("span", { class: "spinner" }) : bulk.map((a) => {
+        const b = iconButton(a.icon, a.label, async () => {
+          working = true; drawBar();
+          let done;
+          try { done = await a.run([...chosen.values()]); } catch (e) { toast(e.message); done = false; }
+          working = false;
+          if (root.isConnected) { if (done === false) drawBar(); else end(); }
+        }, a.danger ? "danger" : "");
+        b.disabled = !chosen.size;
+        return b;
+      })));
+  }
+
+  function draw() {
+    clear(body);
+    drawBar();
+    const some = files.slice(0, shown), list = !picked && asList();
+    const on = (f) => !!choosing()?.has(f.key);
+    const touch = (f, el, e) => {
+      if (justHeld) { justHeld = false; return; }          // the click that ends a long press
+      if (working) return;
+      if (!choosing()) {
+        if (bulk && (e.ctrlKey || e.metaKey || e.shiftKey)) begin(f); else show(f, files);
+        return;
+      }
+      const map = choosing(), i = files.indexOf(f);
+      if (chosen && e.shiftKey && last >= 0) { for (const x of files.slice(Math.min(i, last), Math.max(i, last) + 1)) map.set(x.key, x); last = i; draw(); return; }
+      last = i;
+      if (map.has(f.key)) map.delete(f.key); else map.set(f.key, f);
+      el.classList.toggle("on", on(f)); el.setAttribute("aria-pressed", String(on(f)));
+      if (chosen) drawBar();
       onpick?.();
     };
+    const open = (f, attrs, ...kids) => {
+      const b = h("button", { ...attrs, class: `${attrs.class} ${on(f) ? "on" : ""}`, "aria-pressed": choosing() ? String(on(f)) : null, onclick: (e) => touch(f, b, e) }, kids);
+      if (bulk) {
+        const stop = () => clearTimeout(held);
+        b.addEventListener("pointerdown", (e) => { justHeld = false; stop(); if (e.pointerType === "touch" && !chosen) held = setTimeout(() => { justHeld = true; navigator.vibrate?.(15); begin(f); }, 500); });
+        for (const k of ["pointerup", "pointermove", "pointercancel", "pointerleave"]) b.addEventListener(k, (e) => { if (k !== "pointermove" || Math.hypot(e.movementX, e.movementY) > 3) stop(); });
+        b.addEventListener("contextmenu", (e) => { if (e.pointerType === "touch") e.preventDefault(); });
+      }
+      return b;
+    };
     const sub = (f) => [f.sub, fileSize(f.size || 0), when(f.at)].filter(Boolean).join(" · ");
-    if (list) root.append(h("div", { class: "card list" }, some.map((f) => h("div", { class: "item" },
-      icon(isImage(f) ? "image" : "file"), h("button", { class: "item-text", onclick: () => show(f) }, h("span", { class: "item-title", text: f.name }), h("span", { class: "item-sub", text: sub(f) })),
-      h("span", { class: "item-actions" }, f.actions || [])))));
-    else root.append(h("div", { class: "gallery files" }, some.map((f) => {
-      const b = h("button", { class: `cell-open ${picked?.has(f.key) ? "on" : ""}`, title: `${f.name}\n${sub(f)}`, "aria-label": f.name,
-        "aria-pressed": picked ? String(picked.has(f.key)) : null, onclick: () => touch(f, b) }, thumb(f), h("span", { class: "caption", text: f.name }));
-      return h("div", { class: "cell" }, b, f.actions?.length && !picked ? h("div", { class: "cell-actions" }, f.actions) : null);
-    })));
-    if (files.length > shown) root.append(h("div", { class: "row", style: { marginTop: "12px" } },
+    if (list) body.append(h("div", { class: "card list" }, some.map((f) => h("div", { class: "item" },
+      icon(isImage(f) ? "image" : "file"), open(f, { class: "item-text" }, h("span", { class: "item-title", text: f.name }), h("span", { class: "item-sub", text: sub(f) })),
+      chosen ? null : h("span", { class: "item-actions" }, f.actions || [])))));
+    else body.append(h("div", { class: "gallery files" }, some.map((f) => h("div", { class: "cell" },
+      open(f, { class: "cell-open", title: `${f.name}\n${sub(f)}`, "aria-label": f.name }, thumb(f), h("span", { class: "caption", text: f.name })),
+      f.actions?.length && !choosing() ? h("div", { class: "cell-actions" }, f.actions) : null))));
+    if (files.length > shown) body.append(h("div", { class: "row", style: { marginTop: "12px" } },
       h("button", { class: "btn secondary", text: t("show_more", { n: files.length - shown }), onclick: () => { shown += PAGE; draw(); } })));
-  };
+  }
   draw();
   return root;
+}
+
+/** Runs [job] on each file, one after the other; says how many failed. Returns those done. */
+export async function each(files, job) {
+  const done = [];
+  for (const f of files) { try { await job(f); done.push(f); } catch { /* counted below */ } }
+  if (done.length < files.length) toast(t("n_failed", { n: files.length - done.length }));
+  return done;
+}
+
+/** The files themselves (File objects), to attach or to share. */
+export async function asFiles(files) {
+  const out = [];
+  await each(files, async (f) => out.push(new File([await f.load()], f.name || "file", { type: f.type })));
+  return out;
+}
+
+/** The creations to show, and the button that shows or hides those of the discreet tools (null when there is none). */
+export async function discreetly(items) {
+  const groups = await api.discreetGroups();
+  const secret = (c) => groups.has(c.recipe?.group || c.source || "");
+  const n = items.filter(secret).length;
+  return { shown: (all) => all ? items : items.filter((c) => !secret(c)),
+    button: (all, toggle) => n ? iconButton(all ? "eyeoff" : "eye", t(all ? "discreet_hide" : "discreet_show", { n }), toggle) : null };
 }
 
 // The person's files, in one shape ----------------------------------------------------------------------------------
@@ -199,8 +266,14 @@ export async function choose(from = "documents") {
         put(items.map(fromVault));
         holder.prepend(h("p", { class: "caption", text: t("vault_attach_hint") }));
       } else {
-        const files = tab === "creations" ? live(await api.list("creation")).map(fromCreation) : live(await api.list("library")).map(fromDocument);
-        if (mine === turn) put(files);
+        if (tab === "documents") { const files = live(await api.list("library")).map(fromDocument); if (mine === turn) put(files); return; }
+        const quiet = await discreetly(live(await api.list("creation")));
+        const redraw = (all) => {
+          put(quiet.shown(all).map(fromCreation));
+          const b = quiet.button(all, () => redraw(!all));
+          if (b) holder.prepend(h("div", { class: "row end" }, b));
+        };
+        if (mine === turn) redraw(false);
       }
     } catch (e) { if (mine === turn) clear(holder).append(h("p", { class: "muted", text: `${t("unavailable")} (${e.message})` })); }
   }

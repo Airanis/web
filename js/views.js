@@ -6,7 +6,7 @@ import { config, t } from "./config.js";
 import * as auth from "./auth.js";
 import * as api from "./api.js";
 import { pick, textOf, passages, saveBlob } from "./files.js";
-import { fileView, viewButton, fromDocument, fromCreation, fromVault, forgetVault } from "./gallery.js";
+import { fileView, viewButton, selectButton, each, asFiles, discreetly, fromDocument, fromCreation, fromVault, forgetVault } from "./gallery.js";
 import { prefs, setPref } from "./prefs.js";
 import * as push from "./push.js";
 import * as sharing from "./sharing.js";
@@ -96,7 +96,7 @@ export async function project(body, nav, id) {
   }
   const lib = h("div");
   p.append(lib);
-  documents(lib, x.id, x.memory || `p-${x.id}`);
+  documents(lib, x.id, x.memory || `p-${x.id}`, nav);
 }
 
 async function editProject(nav, x) {
@@ -143,34 +143,65 @@ export function library(body, nav, tab = "documents") {
     h("button", { class: `chip ${k === tab ? "on" : ""}`, text: label, onclick: () => nav.go(`#/library/${k}`) }))));
   const holder = h("div");
   p.append(holder);
-  if (tab === "creations") creations(holder);
-  else if (tab === "vault") vaultView(holder);
-  else documents(holder, null, config.memoryName);
+  if (tab === "creations") creations(holder, nav);
+  else if (tab === "vault") vaultView(holder, nav);
+  else documents(holder, null, config.memoryName, nav);
 }
 
 const downloadButton = (f) => iconButton("download", t("download"), async () => { try { saveBlob(await f.load(), f.name); } catch (e) { toast(e.message); } }, "small");
 
-async function documents(holder, projectId, memory) {
+/** What several files can go through: attached to a new chat, shared with another app, downloaded, then [more]. */
+function bulk(nav, projectId, ...more) {
+  const probe = new File(["x"], "x.png", { type: "image/png" });
+  return [
+    { icon: "attach", label: t("attach_new_chat"), run: async (files) => {
+      const out = await asFiles(files);
+      if (!out.length) return false;
+      if (files[0].key.startsWith("vault:")) toast(t("vault_attach_hint"));
+      nav.newChat(projectId, out);
+    } },
+    navigator.canShare?.({ files: [probe] }) ? { icon: "share", label: t("send_to_app"), run: async (files) => {
+      const out = await asFiles(files);
+      if (!out.length) return false;
+      if (!navigator.canShare({ files: out })) { toast(t("share_refused")); return false; }
+      try { await navigator.share({ files: out }); } catch (e) { if (e.name !== "AbortError") toast(t("share_refused")); return false; }
+    } } : null,
+    { icon: "download", label: t("download"), run: async (files) => {
+      // One at a time, with a pause: a browser drops downloads that start together.
+      await each(files, async (f) => { saveBlob(await f.load(), f.name); await new Promise((r) => setTimeout(r, 300)); });
+    } },
+    ...more].filter(Boolean);
+}
+const bulkToVault = (idOf) => ({ icon: "lock", label: t("to_vault"), run: async (files) => { if ((await each(files, (f) => api.vault.fromAttachment(idOf(f)))).length) toast(t("in_vault")); } });
+/** [remove](file) deletes one; [after](keys gone) redraws. */
+const bulkDelete = (remove, after) => ({ icon: "delete", label: t("delete"), danger: true, run: async (files) => {
+  const names = files.slice(0, 5).map((f) => f.name).join(", ") + (files.length > 5 ? "…" : "");
+  if (!await confirm(t("delete_n", { n: files.length }), names)) return false;
+  after(new Set((await each(files, remove)).map((f) => f.key)));
+} });
+
+async function documents(holder, projectId, memory, nav) {
   clear(holder).append(section(t("library"), iconButton("plus", t("add_documents"), () => add())), spinner());
   let docs = [];
   const draw = () => {
-    clear(holder).append(section(t("library"), viewButton(draw), iconButton("plus", t("add_documents"), () => add())));
-    holder.append(h("p", { class: "intro", text: t("library_hint") }));
-    if (!docs.length) { holder.append(empty(t("no_documents"))); return; }
-    holder.append(fileView(docs.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map((d) => {
+    const view = docs.length ? list() : null;
+    clear(holder).append(section(t("library"), view && selectButton(view), viewButton(draw), iconButton("plus", t("add_documents"), () => add())));
+    holder.append(h("p", { class: "intro", text: t("library_hint") }), view || empty(t("no_documents")));
+  };
+  const erase = async (d) => {
+    await api.indexPassages(d.memory || memory, `doc-${d.id}`, []).catch(() => {});
+    await api.removeAttachment(d.id).catch(() => {});
+    await api.remove("library", d.id);
+  };
+  const list = () => fileView(docs.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map((d) => {
       const f = fromDocument(d);
       return { ...f, sub: t("n_passages", { n: d.passages || 0 }), actions: [downloadButton(f),
         iconButton("delete", t("delete"), async () => {
           if (!await confirm(t("delete_document"), d.name)) return;
-          try {
-            await api.indexPassages(d.memory || memory, `doc-${d.id}`, []).catch(() => {});
-            await api.removeAttachment(d.id).catch(() => {});
-            await api.remove("library", d.id);
-            docs = docs.filter((x) => x.id !== d.id); draw();
-          } catch (e) { toast(e.message); }
+          try { await erase(d); docs = docs.filter((x) => x.id !== d.id); draw(); } catch (e) { toast(e.message); }
         }, "small")] };
-    })));
-  };
+    }), { bulk: bulk(nav, projectId, bulkToVault((f) => f.id), bulkDelete((f) => erase(docs.find((d) => d.id === f.id)),
+      (gone) => { docs = docs.filter((d) => !gone.has(`doc:${d.id}`)); draw(); })) });
   async function add() {
     for (const file of await pick()) {
       toast(t("adding", { name: file.name }));
@@ -193,23 +224,27 @@ async function documents(holder, projectId, memory) {
   catch (e) { clear(holder).append(failedCard(e)); }
 }
 
-async function creations(holder) {
+async function creations(holder, nav) {
   holder.append(spinner());
-  let items;
-  try { items = live(await api.list("creation")).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); }
-  catch (e) { clear(holder).append(failedCard(e)); return; }
+  let items, quiet, all = false;          // all: with what the discreet tools made, never remembered
+  try {
+    items = live(await api.list("creation")).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    quiet = await discreetly(items);
+  } catch (e) { clear(holder).append(failedCard(e)); return; }
+  const erase = async (c) => { await api.remove("creation", c.id); await api.removeAttachment(c.attachment).catch(() => {}); };
   const draw = () => {
-    clear(holder).append(section(t("creations"), viewButton(draw)));
-    if (!items.length) { holder.append(empty(t("no_creations"))); return; }
-    holder.append(fileView(items.map((c) => {
+    const some = quiet.shown(all), view = some.length ? list(some) : null;
+    clear(holder).append(section(t("creations"), quiet.button(all, () => { all = !all; draw(); }), view && selectButton(view), viewButton(draw)), view || empty(t("no_creations")));
+  };
+  const list = (some) => fileView(some.map((c) => {
       const f = fromCreation(c);
       return { ...f, actions: [downloadButton(f), iconButton("lock", t("to_vault"), async () => { try { await api.vault.fromAttachment(c.attachment); toast(t("in_vault")); } catch (e) { toast(e.message); } }, "small")] };
-    })));
-  };
+    }), { bulk: bulk(nav, null, bulkToVault((f) => items.find((c) => c.id === f.id).attachment), bulkDelete((f) => erase(items.find((c) => c.id === f.id)),
+      async (gone) => { items = items.filter((c) => !gone.has(`creation:${c.id}`)); quiet = await discreetly(items); draw(); })) });
   draw();
 }
 
-async function vaultView(holder) {
+async function vaultView(holder, nav) {
   clear(holder).append(spinner());
   let s;
   try { s = await api.vault.state(); } catch (e) { clear(holder).append(failedCard(e)); return; }
@@ -223,7 +258,7 @@ async function vaultView(holder) {
         const recovery = await api.vault.create(code.value);
         await dialog({ title: t("vault_recovery"), body: h("div", {}, h("p", { text: t("vault_recovery_hint") }), h("pre", { class: "raw", text: recovery })),
           buttons: [{ label: t("ok"), result: true }] });
-        vaultView(holder);
+        vaultView(holder, nav);
       } catch (e) { toast(e.message); }
     } })));
     return;
@@ -232,7 +267,7 @@ async function vaultView(holder) {
     forgetVault();
     const code = h("input", { class: "field", type: "password", autocomplete: "current-password",
       onkeydown: (e) => { if (e.key === "Enter") open(); } });
-    const open = async () => { try { await api.vault.open(code.value); vaultView(holder); } catch (e) { toast(e.status === 403 || e.status === 401 ? t("vault_wrong") : e.message); } };
+    const open = async () => { try { await api.vault.open(code.value); vaultView(holder, nav); } catch (e) { toast(e.status === 403 || e.status === 401 ? t("vault_wrong") : e.message); } };
     holder.append(h("div", { class: "card" }, field(t("vault_code"), code), h("button", { class: "btn", text: t("vault_open"), onclick: open })));
     holder.append(h("div", { class: "row", style: { marginTop: "12px" } }, h("button", { class: "btn secondary", text: t("vault_add_closed"), onclick: async () => {
       for (const f of await pick()) { try { await api.vault.add(f); toast(t("in_vault")); } catch (e) { toast(e.message); } }
@@ -243,15 +278,16 @@ async function vaultView(holder) {
   let items = [];
   try { items = await api.vault.list(); } catch (e) { holder.append(failedCard(e)); return; }
   holder.append(h("div", { class: "row", style: { marginBottom: "12px" } },
-    h("button", { class: "btn", text: t("add_files"), onclick: async () => { for (const f of await pick()) { try { await api.vault.add(f); } catch (e) { toast(e.message); } } vaultView(holder); } }),
-    h("button", { class: "btn secondary", text: t("vault_close"), onclick: async () => { await api.vault.close().catch(() => {}); forgetVault(); vaultView(holder); } })));
+    h("button", { class: "btn", text: t("add_files"), onclick: async () => { for (const f of await pick()) { try { await api.vault.add(f); } catch (e) { toast(e.message); } } vaultView(holder, nav); } }),
+    h("button", { class: "btn secondary", text: t("vault_close"), onclick: async () => { await api.vault.close().catch(() => {}); forgetVault(); vaultView(holder, nav); } })));
   if (!items.length) { holder.append(empty(t("vault_empty"))); return; }
   const grid = h("div");
-  const draw = () => clear(grid).append(section(t("vault"), viewButton(draw)), fileView(items.sort((a, b) => (b.at || 0) - (a.at || 0)).map((it) => {
+  const draw = () => { const view = list(); clear(grid).append(section(t("vault"), selectButton(view), viewButton(draw)), view); };
+  const list = () => fileView(items.sort((a, b) => (b.at || 0) - (a.at || 0)).map((it) => {
     const f = fromVault(it);
     return { ...f, actions: [downloadButton(f),
-      iconButton("delete", t("delete"), async () => { if (await confirm(t("delete_file"), it.name)) { try { await api.vault.remove(it.id); vaultView(holder); } catch (e) { toast(e.message); } } }, "small")] };
-  })));
+      iconButton("delete", t("delete"), async () => { if (await confirm(t("delete_file"), it.name)) { try { await api.vault.remove(it.id); vaultView(holder, nav); } catch (e) { toast(e.message); } } }, "small")] };
+  }), { bulk: bulk(nav, null, bulkDelete((f) => api.vault.remove(f.id), () => vaultView(holder, nav))) });
   draw();
   holder.append(grid);
 }
