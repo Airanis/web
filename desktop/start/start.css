@@ -4,10 +4,12 @@
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, sans-serif; }
 main { padding: 28px; display: grid; gap: 16px; }
 h1 { font-size: 22px; margin: 0; }
+.lead { color: var(--muted); margin-top: -8px; }
 .card { display: grid; gap: 8px; text-align: start; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: inherit; font: inherit; }
 button.card { cursor: pointer; }
 .card:hover, .card:focus-visible, .card:focus-within { border-color: var(--accent); outline: none; }
-.card span, .card label, .note { color: var(--muted); font-size: 14px; }
+.card span, .card label, .note, .hint { color: var(--muted); font-size: 14px; }
+.hint { margin-top: -7px; }
 .line { display: flex; gap: 8px; }
 input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: inherit; font: inherit; }
 .line button { padding: 10px 16px; border: 0; border-radius: 10px; background: var(--fg); color: var(--bg); font: inherit; cursor: pointer; }

@@ -30,6 +30,8 @@
     },
     "linux": { "target": ["deb", "tar.gz"], "icon": "icon.png", "category": "Utility", "executableName": "airanis", "syncDesktopName": true },
     "deb": { "packageName": "airanis" },
+    "mac": { "target": ["dmg", "zip"], "icon": "icon.png", "category": "public.app-category.productivity",
+      "extendInfo": { "NSMicrophoneUsageDescription": "To dictate a message and talk with the assistant." } },
     "win": { "target": ["nsis"], "icon": "icon.png" },
     "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "deleteAppDataOnUninstall": false }
   }

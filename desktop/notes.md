@@ -16,7 +16,7 @@
 - An icon near the clock, Ctrl+Alt+Space to show or hide it (not on every Linux desktop), start with the computer: all in the File menu.
 - No telemetry, and no search for new versions: come back here to update.
 
-**Windows**: the `.exe`. It is not signed: Windows shows a warning (More info › Run anyway). **Debian, Ubuntu**: the `.deb` (`sudo apt install ./airanis-desktop-*.deb`). **Other Linux**: the `.tar.gz`, then run `airanis`.
+**macOS**: open the signed `.dmg`, then drag Airanis into Applications. **Windows**: use the signed `.exe`. **Debian, Ubuntu**: the `.deb` (`sudo apt install ./airanis-desktop-*.deb`). **Other Linux**: the `.tar.gz`, then run `airanis`.
 
 ---
 
@@ -38,4 +38,4 @@
 - Une icône près de l'horloge, Ctrl+Alt+Espace pour l'afficher ou la cacher (pas sur tous les bureaux Linux), démarrage avec l'ordinateur : tout est dans le menu Fichier.
 - Aucune télémétrie, et aucune recherche de nouvelle version : revenez ici pour mettre à jour.
 
-**Windows** : le `.exe`. Il n'est pas signé : Windows affiche un avertissement (Informations complémentaires › Exécuter quand même). **Debian, Ubuntu** : le `.deb` (`sudo apt install ./airanis-desktop-*.deb`). **Autre Linux** : le `.tar.gz`, puis lancez `airanis`.
+**macOS** : ouvrez le `.dmg` signé, puis glissez Airanis dans Applications. **Windows** : utilisez le `.exe` signé. **Debian, Ubuntu** : le `.deb` (`sudo apt install ./airanis-desktop-*.deb`). **Autre Linux** : le `.tar.gz`, puis lancez `airanis`.

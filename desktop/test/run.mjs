@@ -82,7 +82,7 @@ function read() { fs.appendFileSync(path.join(out, "asked.txt"), [...new Set(fs.
 try {
   launch();
   let g = await page("app://start");
-  await g.until('document.querySelector("#local strong")?.textContent === "Without a server"'); await g.shot("1-start");
+  await g.until('document.querySelector("#local strong")?.textContent === "On this computer"'); await g.shot("1-start");
   for (const [typed, said] of [["http://example.org", "must start with https"], ["::", "not a web address"], ["https://localhost:9", "Nothing answers"], [`http://127.0.0.1:${api}`, "not the Airanis"]]) {
     await g.fill("#address", typed); await g.js('document.querySelector("#server button").click()'); await g.until(`document.querySelector("#state").textContent.includes(${JSON.stringify(said)})`);
   }
