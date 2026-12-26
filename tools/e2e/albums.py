@@ -121,7 +121,15 @@ def steps(g, c, shot, albums):
 
     # Its tab, its pictures; a long press opens the menu of one.
     g.locator(".chip", has_text="Albums").tap(); expect(g.locator(".card.list .item")).to_have_count(2); shot("2-names")
-    g.locator(".item", has_text="Garden").tap(); expect(cells).to_have_count(2); expect(cells.first.locator("img")).to_be_visible(); expect(cells.first).to_contain_text("No caption")
+    g.locator(".item", has_text="Garden").tap(); expect(cells).to_have_count(2); expect(cells.first).to_contain_text("No caption")
+    # Hidden, and not even read, until the eye; a touch opens that one alone; hidden again after leaving.
+    g.wait_for_timeout(400); expect(cells.locator("img")).to_have_count(0); assert not [x for x in albums.asked if x[0] == "file"], albums.asked; shot("2-hidden")
+    cells.first.locator(".cell-open").tap(); expect(g.locator(".image-full")).to_be_visible(); expect(g.locator(".image-full")).not_to_contain_text("1 / 2"); g.keyboard.press("Escape")
+    expect(cells.locator("img")).to_have_count(0); albums.asked.clear()
+    g.locator('button[title="Show the pictures"]').tap(); expect(cells.locator("img")).to_have_count(2); g.locator('button[title="Hide them again"]').tap(); expect(cells.locator("img")).to_have_count(0)
+    g.locator('button[title="Show the pictures"]').tap(); expect(cells.first.locator("img")).to_be_visible()
+    g.locator('button[title="Back"]').last.tap(); g.locator(".item", has_text="Garden").tap(); expect(cells).to_have_count(2); expect(cells.locator("img")).to_have_count(0)
+    g.locator('button[title="Show the pictures"]').tap(); expect(cells.first.locator("img")).to_be_visible()
     assert ("file", "1") in albums.asked and ("file", "") not in albums.asked            # small copies only
     touch = c.new_cdp_session(g)
     def hold(n):

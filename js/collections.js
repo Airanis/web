@@ -44,12 +44,19 @@ async function one(holder, group, name, go) {
   const head = h("div"), actions = h("div", { class: "chips col-actions" }), jobs = h("div"), grid = h("div");
   clear(holder).append(head, actions, jobs, grid);
   let view = null, items = [], running = false, timer = 0;
+  let shown = false;                       // the pictures: hidden until asked for, each time
+  const away = () => {
+    if (!holder.contains(grid) || !document.contains(holder)) document.removeEventListener("visibilitychange", away);
+    else if (document.hidden && shown) { shown = false; drawItems(); }
+  };
+  document.addEventListener("visibilitychange", away);
 
-  const drawHead = () => clear(head).append(title(name, iconButton("back", t("back"), () => go("")), view && selectButton(view), viewButton(drawItems),
+  const drawHead = () => clear(head).append(title(name, iconButton("back", t("back"), () => go("")),
+    view && iconButton(shown ? "eyeoff" : "eye", t(shown ? "col_hide" : "col_show"), () => { shown = !shown; drawItems(); }), view && selectButton(view), viewButton(drawItems),
     iconButton("plus", t("col_add_pictures"), async () => { if (await addFiles(group, name, false)) refresh(); })));
 
   function drawItems() {
-    const files = items.map((i) => ({ key: `col:${group}:${name}:${i.id}`, id: i.id, name: i.id, type: "image/jpeg", label: i.caption || t("col_no_caption"), text: i.caption,
+    const files = items.map((i) => ({ key: `col:${group}:${name}:${i.id}`, id: i.id, name: i.id, type: "image/jpeg", label: i.caption || t("col_no_caption"), text: i.caption, veiled: !shown,
       load: () => collect.file(group, name, i.id), small: () => collect.file(group, name, i.id, true) }));
     view = files.length ? fileView(files, { onhold: menu, bulk: [
       { icon: "download", label: t("download"), run: async (some) => { await each(some, async (f) => { saveBlob(await f.load(), f.name); await new Promise((r) => setTimeout(r, 300)); }); } },

@@ -99,9 +99,9 @@ const observer = new IntersectionObserver((entries) => {
 
 function thumb(f) {
   const type = String(f.type);
-  const el = h("span", { class: "thumb" }, icon(isImage(f) ? "image" : type.startsWith("video/") ? "play" : type.startsWith("audio/") ? "sound" : "file"),
+  const el = h("span", { class: "thumb" }, icon(f.veiled ? "eyeoff" : isImage(f) ? "image" : type.startsWith("video/") ? "play" : type.startsWith("audio/") ? "sound" : "file"),
     extension(f.name) ? h("span", { class: "thumb-type", text: extension(f.name) }) : null);
-  if (drawable(f)) { seen.set(el, f); observer.observe(el); }
+  if (!f.veiled && drawable(f)) { seen.set(el, f); observer.observe(el); }
   return el;
 }
 
@@ -119,7 +119,7 @@ export function viewButton(redraw) {
 /** Opens [f] over the page; swiping goes along those of [files] of its kind. A sound is downloaded. */
 async function show(f, files) {
   if (!family(f)) { try { saveBlob(await f.load(), f.name); } catch (e) { toast(`${t("unavailable")} (${e.message})`); } return; }
-  const near = files.filter((x) => family(x) === family(f));
+  const near = f.veiled ? [f] : files.filter((x) => family(x) === family(f));
   await showPages(near, near.indexOf(f));
 }
 
@@ -139,7 +139,7 @@ export const selectButton = (view) => iconButton("check", t("select"), () => vie
  * touch chooses instead of opening, and [onpick] is told. [bulk]: what can be done to several files at once,
  * [{icon, label, danger, hidden(), run(files) -> false to keep them chosen}]; a long press (Ctrl or Shift and a click) or
  * .select() starts choosing. [onhold](file): a long press, or a right click, asks this instead. A file's [label] shows in
- * place of its name.
+ * place of its name; [veiled]: its picture is neither shown nor read before a touch, which then opens this one alone.
  */
 export function fileView(files, { picked = null, onpick = null, bulk = null, onhold = null } = {}) {
   const root = h("div"), body = h("div"), bar = h("div", { class: "bulk-bar", role: "toolbar", hidden: true });
