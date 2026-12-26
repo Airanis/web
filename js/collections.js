@@ -67,8 +67,18 @@ async function catalogue(holder, group, label, open, go) {
     const link = /^https:\/\//.test(d.link || "") ? h("a", { class: "btn", href: d.link, target: "_blank", rel: "noopener noreferrer", text: d.link_label || d.link }) : null;
     const said = h("div", { class: "card md" });
     said.innerHTML = markdown(d.text);
-    redraw = () => clear(holder).append(title(d.title || id, iconButton("back", t("back"), () => go(name)), pictures.length ? eye() : null),
-      said, link && h("p", {}, link), pictures.length ? fileView(files(pictures)) : null);
+    const act = async (a) => {
+      if (a.danger && !await dialog({ title: a.label, body: h("p", { text: "Cette suppression est définitive." }), buttons: [
+        { label: t("cancel"), kind: "secondary", result: false }, { label: a.label, kind: "danger", result: true }] })) return;
+      try {
+        const r = await collect.action(group, name, a.id, a.danger ? { confirm: true } : {});
+        toast(r.message || "");
+        if (r.name === "") go(name); else await page();
+      } catch (e) { toast(e.message); }
+    };
+    const actions = (d.actions || []).map((a) => iconButton(a.icon || "more", a.label, () => act(a), a.danger ? "danger" : ""));
+    redraw = () => clear(holder).append(title(d.title || id, iconButton("back", t("back"), () => go(name)), ...actions, pictures.length ? eye() : null),
+      said, link && h("p", {}, link), pictures.length ? h("h3", { text: "Photos créées avec ce LoRA" }) : null, pictures.length ? fileView(files(pictures)) : null);
     redraw();
   }
 
