@@ -180,7 +180,7 @@ export async function putConversation(owner, id, data, base) {
 }
 /** {data, version}, or {unchanged} when it is still version [known]. */
 export async function conversation(owner, id, known = 0) { return parsed(await json(`${conversationPath(owner, id)}?known=${known}`)); }
-export async function sharedWithMe() { return (await json(`${config.storePath}/shared?metadata_only=1`)).items || []; }
+export async function sharedWithMe() { return (await json(`${config.storePath}/shared?metadata_only=1&kinds=conversation,project,assistant`)).items || []; }
 export async function sharedItem(owner, kind, id) { return parsed(await json(`${config.storePath}/shared/${enc(owner)}/${enc(kind)}/${enc(id)}`)); }
 export async function sharedPeople(owner, kind, id) { return (await json(`${config.storePath}/shared/${enc(owner)}/${enc(kind)}/${enc(id)}/people`)).people || []; }
 export async function sharesMine() { return (await json(`${config.storePath}/shares/mine`)).shares || []; }

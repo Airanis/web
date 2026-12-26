@@ -9,8 +9,8 @@ const PREFIX = "airanis-web-";
 const CACHE = `${PREFIX}v27-${self.registration.scope}`;
 const SHELL = ["./", "index.html", "css/app.css", "js/app.js", "js/ui.js", "js/config.js", "js/auth.js", "js/api.js", "js/md.js",
   "js/widgets.js", "js/miniapp.js", "js/chat.js", "js/commands.js", "js/views.js", "js/files.js", "js/gallery.js", "js/viewer.js", "js/local.js", "js/prefs.js", "js/push.js",
-  "js/sharing.js", "js/anonymize.js", "js/localdb.js", "js/localcal.js", "js/localharness.js", "js/sent.js", "js/localviews.js", "js/import.js", "js/connections.js", "js/backup.js", "js/mcp.js", "js/run.js", "run.html", "js/server.js", "anonymize/rules.json",
-  "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "config.json"];
+  "js/sharing.js", "js/anonymize.js", "js/localdb.js", "js/localcal.js", "js/localharness.js", "js/sent.js", "js/localviews.js", "js/import.js", "js/connections.js", "js/backup.js", "js/assistants.js", "js/mcp.js", "js/run.js", "run.html", "js/server.js", "anonymize/rules.json",
+  "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "config.json", "connectors.json"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}).then(() => self.skipWaiting()));

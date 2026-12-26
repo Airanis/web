@@ -62,6 +62,7 @@ export function branch(conv, i) {
     if (m.creations && (conv.sharedOwner || sharing.isShared(conv))) m.creations = m.creations.map((k) => k.sharedIn ? k : { ...k, sharedIn: { owner: conv.sharedOwner || sharing.shared.me, id: conv.id } });
   }
   if (conv.miniapp && !conv.sharedOwner) c.miniapp = conv.miniapp;
+  if (conv.assistant) c.assistant = conv.assistant;
   return c;
 }
 
@@ -71,10 +72,10 @@ function turnOptions(conv, projects) {
   const chain = [];
   for (let x = p; x && !chain.includes(x); x = x.parentId ? projects.get(x.parentId) : null) chain.unshift(x);
   const about = conv.miniapp || null;
-  const instructions = [chain.map((x) => x.instructions).filter(Boolean).join("\n\n"), about?.context || ""].filter(Boolean).join("\n\n");
+  const instructions = [chain.map((x) => x.instructions).filter(Boolean).join("\n\n"), conv.assistant?.instructions || "", about?.context || ""].filter(Boolean).join("\n\n");
   // "only": the mini-app's tool groups and no others (no routing, nothing added by the words of the message).
   const only = !!about?.only && !!about?.tools?.length;
-  const tools = only ? [...about.tools] : [...new Set([...(p?.tools || []), ...(about?.tools || [])])];
+  const tools = only ? [...about.tools] : [...new Set([...(p?.tools || []), ...(conv.assistant?.tools || []), ...(about?.tools || [])])];
   // Shared: what I told my assistant elsewhere never comes up in front of the others, nor is this remembered as mine.
   // A project of mine keeps its own memory, which is about the project.
   const memories = conv.sharedOwner ? [] : p ? [p.memory || `p-${p.id}`] : sharing.isShared(conv) ? [] : [config.memoryName];
@@ -109,7 +110,10 @@ export function render(root, conv, ctx) {
     if (from) add(from === "device" ? await pick() : await choose(from));
   });
   const composer = h("div", { class: "composer-wrap" }, chipsEl, commandsEl, commandEl, namesEl, inviteEl, h("div", { class: "composer" }, attachBtn, field, sendBtn));
-  const home = h("div", { class: "home" }, h("h2", { text: local(config.welcome) || config.name }),
+  const home = h("div", { class: "home" }, h("h2", { text: conv.assistant?.name || local(config.welcome) || config.name }),
+    conv.assistant?.description ? h("p", { class: "muted", text: conv.assistant.description }) : null,
+    conv.assistant?.starters?.length ? h("div", { class: "chips starters" }, conv.assistant.starters.map((s) =>
+      h("button", { class: "chip", text: s, onclick: () => { field.value = s; fit(); field.focus(); } }))) : null,
     conv.projectId && ctx.projects.get(conv.projectId) ? h("p", { class: "muted", text: t("in_project", { name: ctx.projects.get(conv.projectId).name }) }) : null);
   const aboutBar = h("div", { class: "about-bar" });
   root.append(h("div", { class: "chat", style: { height: "100%", display: "flex", flexDirection: "column" } },

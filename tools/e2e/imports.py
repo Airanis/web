@@ -75,6 +75,11 @@ def scenario(browser, errors):
 
     g.goto(site + "/#/settings/general")
     g.get_by_role("button", name="Add a service").click()
+    expect(g.locator(".dialog")).to_contain_text("Notion"); g.screenshot(path=str(out / "connectors.png"))
+    g.locator(".dialog").get_by_role("button", name="Notion").click()
+    expect(g.locator('.dialog input[type="url"]')).to_have_value("https://mcp.notion.com/mcp"); assert not posted, "sent before the person agreed"
+    g.locator(".dialog").get_by_role("button", name="Cancel").click()
+    g.get_by_role("button", name="Add a service").click(); g.locator(".dialog").get_by_role("button", name="Another service").click()
     g.locator('.dialog input[type="url"]').fill("https://private.example/mcp"); g.get_by_role("button", name="Connect").click()
     expect(g.locator("body")).to_contain_text("private network"); expect(g.locator(".dialog")).to_be_visible()
     g.locator('.dialog input[type="url"]').fill("https://mcp.example.org/mcp"); g.screenshot(path=str(out / "connection.png"))

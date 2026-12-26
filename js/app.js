@@ -1,6 +1,6 @@
 // Airanis Web: the routes, the drawer, and the state shared by the views (conversations, projects, the mini-app catalog).
 // #/c/<id> a conversation (#/chat/<id> too, the links of notifications), #/new/<id> one not saved yet, #/apps the
-// mini-apps, #/app/<id> one of them, #/p/<key> a page of one, #/projects, #/project/<id>, #/library/<tab>, #/tasks,
+// mini-apps, #/app/<id> one of them, #/p/<key> a page of one, #/projects, #/project/<id>, #/assistants, #/library/<tab>, #/tasks,
 // #/notes, #/note/<id>, #/calendar, #/settings/<tab>.
 
 import { h, icon, iconButton, clear, toast, dialog } from "./ui.js";
@@ -10,6 +10,7 @@ import * as api from "./api.js";
 import * as chat from "./chat.js";
 import * as miniapp from "./miniapp.js";
 import * as views from "./views.js";
+import { assistants } from "./assistants.js";
 import * as push from "./push.js";
 import * as sharing from "./sharing.js";
 import { prefs } from "./prefs.js";
@@ -106,6 +107,7 @@ function drawDrawer() {
     nav(t("calendar"), "calendar", "#/calendar", current === "#/calendar"),
     nav(t("notes"), "note", "#/notes", current.startsWith("#/note")),
     nav(t("projects"), "folder", "#/projects", current.startsWith("#/project")),
+    nav(t("assistants"), "account", "#/assistants", current === "#/assistants"),
     // Local mode: no library (it reads documents on the server) and no mini-apps (the server's catalog).
     config.local ? null : nav(t("library"), "library", "#/library/documents", current.startsWith("#/library")),
     config.local ? null : nav(t("mini_apps"), "apps", "#/apps", current.startsWith("#/app") || current.startsWith("#/p/"))));
@@ -226,8 +228,9 @@ const navCtx = {
   state, go, save, refresh: () => drawDrawer(),
   apps: (all = false) => loadApps(false, all),
   reload: async () => { await loadConversations(); drawDrawer(); },
-  newChat: (projectId, files = []) => {
+  newChat: (projectId, files = [], assistant = null) => {
     const conv = chat.newConversation();
+    if (assistant) conv.assistant = assistant;
     conv.projectId = projectId || null;
     const theirs = state.projects.has(projectId) ? null : sharing.shared.projects.get(projectId);
     if (theirs) Object.assign(conv, { sharedOwner: theirs.sharedOwner, sharedOwnerName: theirs.sharedOwnerName });
@@ -303,6 +306,7 @@ function route() {
   else if (kind === "apps") showApps();
   else if (kind === "app") showApp(id);
   else if (kind === "p") showPage(id);
+  else if (kind === "assistants") showView(t("assistants"), (b) => assistants(b, navCtx));
   else if (kind === "projects") showView(t("projects"), (b) => views.projects(b, navCtx));
   else if (kind === "project") showView((state.projects.get(id) || sharing.shared.projects.get(id))?.name || t("projects"), (b) => views.project(b, navCtx, id), { back: true });
   else if (kind === "library") showView(t("library"), (b) => views.library(b, navCtx, id || "documents"));

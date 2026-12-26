@@ -79,7 +79,7 @@ export async function connectionsCard(holder) {
             }
           }))),
       config.local ? h("label", { class: "check" }, h("input", { type: "checkbox", checked: c.real, onchange: (e) => api.realNames(c.id, e.target.checked) }), h("span", { text: t("connection_real", { name: c.label }) })) : null]),
-      h("button", { class: "btn secondary", text: t("connection_add"), onclick: add })));
+      h("button", { class: "btn secondary", text: t("connection_add"), onclick: choose })));
   };
   /** Runs what connects; when the server wants a sign-in, offers its page and waits. */
   const act = async (call) => {
@@ -89,9 +89,22 @@ export async function connectionsCard(holder) {
     await draw();
     return true;
   };
-  const add = async () => {
-    const url = h("input", { class: "field", type: "url", placeholder: "https://mcp.example.org/mcp", autocomplete: "off" });
-    const label = h("input", { class: "field", maxLength: 60 });
+  /** The known services (connectors.json) not added yet; the last line: any other, by its address. */
+  const choose = async () => {
+    const known = (await fetch("connectors.json").then((r) => r.json()).catch(() => ({ items: [] }))).items.filter((k) =>
+      (got.sign_in || !k.sign_in) && (k.browser || !config.local || config.desktop) && !got.items.some((c) => c.url === k.url));
+    if (!known.length) { add(); return; }
+    const box = dialog({ title: t("connection_add"), body: h("div", {}, caption(t("connectors_hint")), h("div", { class: "list" },
+      h("button", { class: "item", onclick: () => { box.close(); add(); } }, h("span", { class: "item-text" },
+        h("span", { class: "item-title", text: t("connector_other") }), h("span", { class: "item-sub", text: t("connector_other_hint") }))),
+      known.map((k) => h("button", { class: "item", onclick: () => { box.close(); add(k); } }, h("span", { class: "item-text" },
+        h("span", { class: "item-title", text: k.label }),
+        h("span", { class: "item-sub", text: `${k.text[config.lang] || k.text.en}${k.sign_in ? ` · ${t("connector_account")}` : ""}` })))))),
+      buttons: [{ label: t("cancel"), kind: "secondary", result: false }] });
+  };
+  const add = async (known) => {
+    const url = h("input", { class: "field", type: "url", placeholder: "https://mcp.example.org/mcp", autocomplete: "off", value: known?.url || "" });
+    const label = h("input", { class: "field", maxLength: 60, value: known?.label || "" });
     const token = h("input", { class: "field", type: "password", autocomplete: "off" });
     const id = h("input", { class: "field", autocomplete: "off" }), secret = h("input", { class: "field", type: "password", autocomplete: "off" });
     await dialog({ title: t("connection_add"), body: h("div", {},
