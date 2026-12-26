@@ -23,6 +23,8 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
 - Library, creations and vault: choose several files (long press, Ctrl or Shift and a click, or the button) to attach them to
   a new chat, send them to another app, download them, put them in the vault or delete them.
 - Creations of the tools the server calls discreet are hidden until asked for (server to come).
+- Questions, forms and short messages have a softer look; a question that erases something says so, and the keyboard starts on
+  Cancel.
 - Videos play in the page: add `media-src 'self' blob:` to your Content-Security-Policy (README).
 - Settings, People: invite someone. Their account is made at the sign-in server, as an adult or a child, and the invitation
   can be taken back (server to come, with a provider that speaks SCIM 2.0).

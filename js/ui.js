@@ -87,7 +87,7 @@ export function toast(text) {
   toastTimer = setTimeout(() => t.remove(), 3500);
 }
 
-/** A modal dialog; resolves with what the button gives (or null when dismissed); .close() closes it. */
+/** A modal dialog, a small one for a plain question (a text, or nothing, under the title); resolves with what the button gives (or null when dismissed); .close() closes it. */
 export function dialog({ title = "", body, buttons = [] }) {
   let closer = () => {};
   const promise = new Promise((resolve) => {
@@ -101,12 +101,16 @@ export function dialog({ title = "", body, buttons = [] }) {
     })));
     // Beside the dialog: a touch that began there (not the finger that lifts after the long press which opened it).
     let outside = false;
+    const plain = !body || body.tagName === "P";
+    const danger = plain && buttons.some((b) => b.kind === "danger");
     back = h("div", { class: "dialog-back", onpointerdown: (e) => { outside = e.target === back; }, onclick: (e) => { if (outside && e.target === back) close(null); } },
-      h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": title },
+      h("div", { class: `dialog${plain ? " ask" : ""}${danger ? " erase" : ""}`, role: danger ? "alertdialog" : "dialog", "aria-modal": "true", "aria-label": title },
+        danger ? h("div", { class: "dialog-mark" }, icon("delete")) : null,
         title ? h("header", { text: title }) : null, h("div", { class: "body" }, body), buttons.length ? foot : null));
     root.append(back);
     document.addEventListener("keydown", onKey);
-    back.querySelector("input, textarea, select")?.focus();
+    // A question: the keyboard starts on its first answer (Cancel), never on the one that erases.
+    back.querySelector(plain ? "footer .btn" : "input, textarea, select")?.focus();
     closer = close;
   });
   promise.close = (v = null) => closer(v);

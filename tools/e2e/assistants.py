@@ -56,7 +56,7 @@ def scenario(browser, errors):
     assert "MARK-CHEF" in json.dumps(asked()), asked()
     # No longer shared: his chat goes on with what it kept
     g.goto(site + "/#/"); g.goto(site + "/#/assistants"); g.get_by_role("button", name="Chef").click(); g.get_by_role("button", name="Delete").click()
-    g.get_by_role("dialog").get_by_role("button", name="Delete").click(); expect(g.locator("body")).to_contain_text("None yet")
+    g.get_by_role("alertdialog").get_by_role("button", name="Delete").click(); expect(g.locator("body")).to_contain_text("None yet")
     bob.reload(); before = json.dumps(asked()).count("MARK-CHEF")
     bob.locator(".composer textarea").fill("And for dessert?"); bob.keyboard.press("Enter"); expect(bob.locator(".msg.user")).to_have_count(2)
     bob.wait_for_timeout(500); assert json.dumps(asked()).count("MARK-CHEF") >= max(1, before)
@@ -76,7 +76,7 @@ def scenario(browser, errors):
     g.locator(".composer textarea").fill("Hello"); g.keyboard.press("Enter"); expect(g.locator(".msg.assistant").last).to_be_visible(); g.wait_for_timeout(400)
     turns = [x for x in re.findall(r'"memories": (\[[^]]*\])', json.dumps(asked())) if "a-" in x]; assert turns and all(json.loads(x)[0].startswith("a-") and len(json.loads(x)) == 1 for x in turns), asked()
     g.goto(site + "/#/assistants"); g.get_by_role("button", name="Diary").click(); g.get_by_role("button", name="Delete").click()
-    expect(g.get_by_role("dialog")).to_contain_text("what it remembers"); g.get_by_role("dialog").get_by_role("button", name="Delete").click()
+    expect(g.get_by_role("alertdialog")).to_contain_text("what it remembers"); g.get_by_role("alertdialog").get_by_role("button", name="Delete").click()
     expect(g.locator("body")).to_contain_text("None yet"); assert bulk[-1][0] == "GET" and "/items" in bulk[-1][1], bulk
     # From a file: read before it is kept; another file is refused
     def bring(data):
