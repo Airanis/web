@@ -16,6 +16,8 @@ import { memoryOf } from "./assistants.js";
 import * as sharing from "./sharing.js";
 import * as commands from "./commands.js";
 import { family, opens } from "./viewer.js";
+import * as live from "./live.js";
+import * as a11y from "./a11y.js";
 
 const REFRESH_MS = 8000;             // a shared conversation on screen: how often what the others wrote is looked for
 const open = new WeakMap();          // conversation on screen -> {busy(), redraw()}
@@ -114,7 +116,9 @@ export function render(root, conv, ctx) {
     const from = config.local ? "device" : await whereFrom();          // without a server: no library here
     if (from) add(from === "device" ? await pick() : await choose(from));
   });
-  const composer = h("div", { class: "composer-wrap" }, chipsEl, commandsEl, commandEl, namesEl, inviteEl, h("div", { class: "composer" }, attachBtn, field, sendBtn));
+  const liveEl = h("div", { class: "live-place" });                       // the camera or the screen shown while talking (live.js)
+  const liveBtn = live.possible() && !conv.miniapp?.responder ? iconButton("eye", t("live"), () => live.open({ conv, place: liveEl, say })) : null;
+  const composer = h("div", { class: "composer-wrap" }, liveEl, chipsEl, commandsEl, commandEl, namesEl, inviteEl, h("div", { class: "composer" }, attachBtn, liveBtn, field, sendBtn));
   const home = h("div", { class: "home" }, h("h2", { text: conv.assistant?.name || local(config.welcome) || config.name }),
     conv.assistant?.description ? h("p", { class: "muted", text: conv.assistant.description }) : null,
     conv.assistant?.starters?.length ? h("div", { class: "chips starters" }, conv.assistant.starters.map((s) =>
@@ -320,6 +324,20 @@ export function render(root, conv, ctx) {
     return root.isConnected;
   }
 
+  /** A question said aloud (live.js), sent like a written one; what was being written stays. Gives the answer's text. */
+  async function say(text) {
+    if (controller || inviting) return "";
+    const draft = field.value;
+    field.value = text;
+    const before = conv.messages.length;
+    spoken = true;
+    try { await send(); } finally { spoken = false; }
+    if (draft && !field.value) { field.value = draft; fit(); }
+    const last = conv.messages.length > before ? conv.messages.at(-1) : null;
+    return last?.role === "assistant" ? last.content : "";
+  }
+  let spoken = false;
+
   async function send() {
     const text = field.value.trim();
     if (pending.some((a) => a.name.endsWith("…"))) return;      // a file is still being read: it would be left out
@@ -395,6 +413,8 @@ export function render(root, conv, ctx) {
     if (o.explicit) body.memory = "explicit";
     if (o.only) { body.routing = false; body.only_tools = true; }
     if (asked?.command) Object.assign(body, { command: asked.command, creations: own });
+    const shown = !images.length && !asked?.command ? live.pictures(conv) : [];      // of the camera or the screen: this answer only, never kept
+    if (shown.length) { images = shown; body.live = live.showing(conv); }
     if (images.length) body.images = images;
     if (files.length) body.files = files;
     const where = await location();
@@ -453,6 +473,8 @@ export function render(root, conv, ctx) {
     fill(el, m, index);
     fit();
     ctx.changed?.(conv);
+    if (!live.showing(conv)) a11y.say(live.plain(m.content));
+    if (!spoken) live.answered(conv, m.failed ? "" : m.content);
   }
 
   open.set(conv, { busy: () => !!controller, redraw: () => { const at = scroller.scrollTop, stick = atBottom(); draw(); if (!stick) scroller.scrollTop = at; } });

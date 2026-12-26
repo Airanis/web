@@ -1,8 +1,9 @@
 // The screens beside the chat, as in the Android app: projects, library (documents, creations, vault), tasks, notes,
 // calendar, settings and usage. Every list is the store's (the same documents as on the phone).
 
+import * as a11y from "./a11y.js";
 import { h, icon, iconButton, clear, toast, dialog, ago, uuid } from "./ui.js";
-import { config, t } from "./config.js";
+import { config, t, LANGUAGES } from "./config.js";
 import * as auth from "./auth.js";
 import * as api from "./api.js";
 import { pick, textOf, passages, saveBlob } from "./files.js";
@@ -356,8 +357,8 @@ export async function tasks(body) {
     const subs = (task.subtasks || []).map((s) => ({ ...s }));
     const subsEl = h("div");
     const drawSubs = () => { clear(subsEl).append(...subs.map((s, i) => h("div", { class: "row" },
-      h("input", { type: "checkbox", checked: s.done, onchange: (e) => { s.done = e.target.checked; } }),
-      h("input", { class: "field", value: s.title, oninput: (e) => { s.title = e.target.value; } }),
+      h("input", { type: "checkbox", "aria-label": s.title || t("add_subtask"), checked: s.done, onchange: (e) => { s.done = e.target.checked; } }),
+      h("input", { class: "field", "aria-label": `${t("checklist")} ${i + 1}`, value: s.title, oninput: (e) => { s.title = e.target.value; } }),
       iconButton("delete", t("delete"), () => { subs.splice(i, 1); drawSubs(); }, "small"))),
     h("button", { class: "chip", text: t("add_subtask"), onclick: () => { subs.push({ id: uuid().replace(/-/g, "").slice(0, 12), title: "", done: false }); drawSubs(); } })); };
     drawSubs();
@@ -392,7 +393,7 @@ export async function tasks(body) {
       p.append(h("div", { class: "cat-head" },
         h("span", { class: "dot", style: { background: categoryColor(label) } }),
         h("button", { class: "cat-name", text: label, title: t("task_add_in", { cat: label }), onclick: () => add(cat) }),
-        h("button", { class: "cat-toggle", text: `${list.filter((x) => !x.done).length} ${isOpen ? "−" : "+"}`,
+        h("button", { class: "cat-toggle", "aria-label": `${label}, ${list.filter((x) => !x.done).length}`, "aria-expanded": isOpen ? "true" : "false", text: `${list.filter((x) => !x.done).length} ${isOpen ? "−" : "+"}`,
           onclick: () => { if (isOpen) open.delete(label); else open.add(label); keepOpen(); draw(); } })));
       if (isOpen) p.append(h("div", { class: "card list" }, list.map(taskRow)));
     }
@@ -557,14 +558,25 @@ export async function settings(body, nav, tab = "general") {
   else general(holder, nav);
 }
 
+/** The language and the size of the text. */
+function displayCard(holder) {
+  const mine = prefs();
+  const lang = h("select", { class: "field", onchange: (e) => { setPref("lang", e.target.value); window.location.reload(); } }, h("option", { value: "", text: t("language_auto") }),
+    Object.entries(LANGUAGES).map(([k, name]) => h("option", { value: k, text: name, lang: k, selected: k === mine.lang })));
+  const size = h("select", { class: "field", onchange: (e) => a11y.setSize(e.target.value) },
+    a11y.SIZES.map((x) => h("option", { value: x, text: `${Math.round(x * 100)} %`, selected: x === mine.textSize })));
+  holder.append(section(t("display")), h("div", { class: "card" }, field(t("language"), lang), field(t("text_size"), size)));
+}
+
 async function general(holder, nav) {
   if (config.local) { 
-    await localSettings(holder); connectionsCard(holder); importCard(holder, nav);
+    displayCard(holder); await localSettings(holder); connectionsCard(holder); importCard(holder, nav);
     holder.append(h("p", { class: "caption", style: { textAlign: "center", marginTop: "24px" }, text: `${config.name} · ${t("local_mode")}` }));
     return;
   }
   const mine = prefs();
   const who = auth.profile();
+  displayCard(holder);
   // The model
   const model = h("select", { class: "field", onchange: (e) => setPref("model", e.target.value) }, h("option", { value: "", text: t("model_default") }));
   api.models().then((m) => {

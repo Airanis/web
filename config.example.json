@@ -1,6 +1,6 @@
 {
   "name": "Airanis",
-  "welcome": { "en": "How can I help?", "fr": "Comment puis-je t'aider ?" },
+  "welcome": { "en": "How can I help?", "fr": "Comment puis-je t'aider ?", "de": "Wie kann ich dir helfen?", "es": "¿En qué puedo ayudarte?", "it": "Come posso aiutarti?" },
   "lang": "",
   "gateway": "/airanis",
   "harnessPath": "/api/harness",

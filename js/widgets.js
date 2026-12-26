@@ -113,7 +113,8 @@ function chartBody(d) {
   const span = max - min || 1;
   const y = (v) => T + (H - T - B) * (1 - (v - min) / span);
   const step = (W - L - R) / labels.length;
-  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" });
+  const said = series.map((x) => `${x.name || ""} ${labels.slice(0, 40).map((l, i) => `${l}: ${x.values[i] ?? "–"}`).join(", ")}`.trim()).join(". ");
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": said });
   for (let k = 0; k <= 4; k++) {
     const v = min + (span * k) / 4;
     svg.append(s("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1 }));

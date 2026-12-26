@@ -3,6 +3,7 @@
 // mini-apps, #/app/<id> one of them, #/p/<key> a page of one, #/projects, #/project/<id>, #/assistants, #/library/<tab>, #/tasks,
 // #/notes, #/note/<id>, #/calendar, #/settings/<tab>.
 
+import * as a11y from "./a11y.js";
 import { h, icon, iconButton, clear, toast, dialog } from "./ui.js";
 import { config, loadConfig, t } from "./config.js";
 import * as auth from "./auth.js";
@@ -36,7 +37,11 @@ function pages() { try { return JSON.parse(sessionStorage.getItem(PAGES) || "{}"
 
 function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
 
-function openDrawer(open) { app.classList.toggle("drawer-open", open); scrim.hidden = !open; }
+function openDrawer(open) {
+  app.classList.toggle("drawer-open", open); scrim.hidden = !open;
+  if (open) drawer.querySelector("button")?.focus();
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !scrim.hidden) { openDrawer(false); main.querySelector(".topbar button")?.focus(); } });
 scrim.addEventListener("click", () => openDrawer(false));
 
 // Store ---------------------------------------------------------------------------------------------------------------
@@ -332,7 +337,7 @@ async function render() {
   route();
 }
 
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => { route(); a11y.arrived(main); });
 window.addEventListener("airanis-signed-out", route);
 window.addEventListener("airanis-open", async (e) => { await loadConversations().catch(() => {}); go(e.detail); });      // a notification (push.js)
 
@@ -357,6 +362,7 @@ async function start() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   await render();
   if (auth.isSignedIn() && !config.local) push.renew();
+  a11y.start(); a11y.arrived(main);
   if (config.local) firstRun(() => go("#/settings/general"));
 }
 

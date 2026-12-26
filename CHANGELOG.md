@@ -4,6 +4,11 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
 
 ## Not released yet
 
+- German, Spanish and Italian, beside English and French, in the app and the computer app. Settings: choose the language.
+- During a voice conversation, show the assistant the camera or the screen: only the last few pictures go, with your words, to a
+  model of your server or your own Ollama, never to a third party; a bar says so all along and stops it at once; nothing is kept.
+- Settings: the size of the text. Everything works with the keyboard and a screen reader: named buttons and fields, focus kept in
+  the open window and given back, the answer read once, contrasts, larger targets for a finger, less movement if you ask for it.
 - Settings, Backup: one encrypted file of your whole account on the server, and back (server to come).
 - Assistants: instructions, tools and ideas to start with, for one kind of help. Start a chat with one, share it with
   people of the server, or send it as a file; what it is told can always be read first. An assistant can have its own

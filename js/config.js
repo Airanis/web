@@ -1,5 +1,12 @@
 // The installation's settings (config.json next to index.html; see config.example.json) and the interface texts.
 
+import { prefs } from "./prefs.js";
+
+/** The languages of the app, each by its own name. English and French are in this file, the others in lang/. */
+export const LANGUAGES = { en: "English", fr: "Français", de: "Deutsch", es: "Español", it: "Italiano" };
+/** What the model is told without a server (localharness.js), for the languages of lang/. */
+export const MODEL = {};
+
 export const config = {
   name: "Airanis",
   welcome: "",
@@ -16,7 +23,12 @@ export async function loadConfig() {
   if (!r.ok) throw new Error(`config.json: HTTP ${r.status}`);
   const j = await r.json();
   Object.assign(config, j);
-  config.lang = (config.lang || navigator.language || "en").slice(0, 2) === "fr" ? "fr" : "en";
+  // The person's choice (Settings), the installation's, then the browser's.
+  config.lang = [prefs().lang, config.lang, ...(navigator.languages || [navigator.language])].map((l) => String(l || "").slice(0, 2).toLowerCase()).find((l) => LANGUAGES[l]) || "en";
+  if (!TEXTS[config.lang]) {
+    try { const m = await import(`./lang/${config.lang}.js`); TEXTS[config.lang] = m.texts; DESKTOP[config.lang] = m.desktop; MODEL[config.lang] = m.model; }
+    catch { config.lang = "en"; }
+  }
   document.documentElement.lang = config.lang;
   document.title = config.name;
 }
@@ -27,7 +39,7 @@ export function local(v) {
   return v || "";
 }
 
-const TEXTS = {
+export const TEXTS = {
   en: {
     backup: "Backup", backup_make: "Back up my account", backup_make_hint: "Everything the server keeps of you, in one encrypted file", backup_last: "Last one from this browser: {date}",
     backup_hint: "Chats, projects, tasks, notes, files, memories and your vault (still under its own code) go into one encrypted file. Keep it elsewhere than on the server. Without this password nobody can open it, the administrator neither.",
@@ -73,6 +85,13 @@ const TEXTS = {
     file_failed: "Could not read {name}", from: "From", to: "To", general: "General", in_project: "In the project {name}", in_vault: "Put in the vault",
     instructions: "Instructions", instructions_hint: "How the assistant should answer you (sent before a project's instructions)",
     library: "Library", library_hint: "Documents read by the assistant: it finds what they say when you talk about them here.",
+    live: "Show the camera or the screen", live_camera: "Camera", live_screen: "Screen", live_stop: "Stop", live_talk: "Talk", live_aloud: "Read answers aloud", live_turn: "Other camera",
+    live_hint: "Ask about what you show, by voice or in writing. The last pictures go with each question to this server's own model. No video is sent and no picture is kept.",
+    live_hint_local: "Ask in writing about what you show; answers can be read aloud. The last pictures go with each question to your model at home. No video is sent and no picture is kept.",
+    live_local_only: "Your model is outside: a picture cannot be anonymized, so the camera and the screen are not shown to it. Use a model on this computer or at home (Ollama), or a server.",
+    live_camera_on: "The assistant sees your camera", live_screen_on: "The assistant sees your screen", live_type: "Write your question", live_listening: "Listening…", live_speaking: "Speaking…",
+    live_camera_refused: "The camera is not allowed, or not available.", live_screen_refused: "The screen was not shared.",
+    display: "Display", language: "Language", language_auto: "The browser's", text_size: "Text size",
     listen: "Listen", record: "Record", take: "Take", start: "Start", mic_refused: "The microphone is not allowed.",
     location: "Where I am", location_refused: "The browser does not give your position.",
     mini_apps_hint: "Mini-apps shown in this browser.", model: "Model", model_default: "Server's default",
@@ -309,6 +328,13 @@ const TEXTS = {
     file_failed: "Lecture impossible : {name}", from: "De", to: "À", general: "Général", in_project: "Dans le projet {name}", in_vault: "Mis au coffre",
     instructions: "Consignes", instructions_hint: "Comment l'assistant doit te répondre (envoyé avant les consignes d'un projet)",
     library: "Bibliothèque", library_hint: "Documents lus par l'assistant : il retrouve ce qu'ils disent quand tu en parles ici.",
+    live: "Montrer la caméra ou l'écran", live_camera: "Caméra", live_screen: "Écran", live_stop: "Arrêter", live_talk: "Parler", live_aloud: "Lire les réponses à voix haute", live_turn: "Autre caméra",
+    live_hint: "Pose tes questions sur ce que tu montres, à la voix ou par écrit. Les dernières images partent avec chaque question au modèle de ce serveur. Aucune vidéo n'est envoyée, aucune image n'est gardée.",
+    live_hint_local: "Pose tes questions par écrit sur ce que tu montres ; les réponses peuvent être lues à voix haute. Les dernières images partent avec chaque question à ton modèle, à la maison. Aucune vidéo n'est envoyée, aucune image n'est gardée.",
+    live_local_only: "Ton modèle est à l'extérieur : une image ne peut pas être anonymisée, la caméra et l'écran ne lui sont donc pas montrés. Utilise un modèle sur cet ordinateur ou chez toi (Ollama), ou un serveur.",
+    live_camera_on: "L'assistant voit ta caméra", live_screen_on: "L'assistant voit ton écran", live_type: "Écris ta question", live_listening: "J'écoute…", live_speaking: "Je parle…",
+    live_camera_refused: "La caméra n'est pas autorisée, ou pas disponible.", live_screen_refused: "L'écran n'a pas été partagé.",
+    display: "Affichage", language: "Langue", language_auto: "Celle du navigateur", text_size: "Taille du texte",
     listen: "Écouter", record: "Enregistrer", take: "Prise", start: "Démarrer", mic_refused: "Le micro n'est pas autorisé.",
     location: "Où je suis", location_refused: "Le navigateur ne donne pas ta position.",
     mini_apps_hint: "Mini-apps affichées dans ce navigateur.", model: "Modèle", model_default: "Celui du serveur",
@@ -503,7 +529,7 @@ const TEXTS = {
 };
 
 // The desktop app (config.desktop, see desktop/): not in a browser, and able to call a model of the home network.
-const DESKTOP = {
+export const DESKTOP = {
   en: {
     local_first_data: "Your conversations, memory and key stay on this computer. There is no copy elsewhere.",
     local_https_or_home: "The API's address must start with https://. http:// is accepted for this computer and the home network only.",

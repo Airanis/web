@@ -12,6 +12,9 @@ const DEFAULTS = {
   location: false,        // send the browser's position with each message
   place: "",              // the usual place, sent when the position is unknown
   hiddenApps: [],         // mini-apps hidden from the grid
+  lang: "",               // the language of the app; "": the installation's, or the browser's
+  textSize: 1,            // the size of the text (a11y.js), on top of the browser's zoom
+  aloud: true,            // answers read aloud while the camera or the screen is shown (live.js)
   notifications: false,   // notifications asked for in this browser
   live: "",               // its name on the store's live channel, where there is no push service (push.js)
   liveAfter: 0,           // the last notification received there

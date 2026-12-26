@@ -195,7 +195,7 @@ export function fileView(files, { picked = null, onpick = null, bulk = null, onh
       const b = h("button", { ...attrs, class: `${attrs.class} ${on(f) ? "on" : ""}`, "aria-pressed": choosing() ? String(on(f)) : null, onclick: (e) => touch(f, b, e) }, kids);
       if (bulk) {
         const stop = () => clearTimeout(held);
-        b.addEventListener("pointerdown", (e) => { justHeld = false; stop(); if (e.pointerType === "touch" && !chosen) held = setTimeout(() => { justHeld = true; navigator.vibrate?.(15); if (onhold) { unclicked(); onhold(f); } else begin(f); }, 500); });
+        b.addEventListener("pointerdown", (e) => { justHeld = false; stop(); if (e.pointerType === "touch" && !chosen) held = setTimeout(() => { justHeld = true; navigator.vibrate?.(15); unclicked(); if (onhold) { onhold(f); } else begin(f); }, 500); });
         for (const k of ["pointerup", "pointermove", "pointercancel", "pointerleave"]) b.addEventListener(k, (e) => { if (k !== "pointermove" || Math.hypot(e.movementX, e.movementY) > 3) stop(); });
         b.addEventListener("contextmenu", (e) => { if (e.pointerType === "touch") e.preventDefault(); else if (onhold && !chosen) { e.preventDefault(); onhold(f); } });
       }

@@ -4,7 +4,7 @@
 // Neither page can reach the computer: no Node.js, no preload, sandboxed. Links open in the browser. This app sends
 // nothing and asks for nothing by itself: no telemetry, no search for new versions.
 
-import { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, net, protocol, screen, session, shell } from "electron";
+import { app, BrowserWindow, desktopCapturer, Menu, Tray, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, net, protocol, screen, session, shell } from "electron";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -119,17 +119,35 @@ function noDictionary(s) {
   s.setSpellCheckerEnabled(false);
 }
 
+/** What to share: the person picks a screen or a window, each time; closing the list shares nothing. */
+async function whichScreen(request, done) {
+  const none = () => { try { done({}); } catch { /* refused: the page is told */ } };
+  if (origin(request.securityOrigin) !== origin(home())) { none(); return; }
+  const list = await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 0, height: 0 } }).catch(() => []);
+  if (!list.length) { none(); return; }
+  let chosen = null;
+  Menu.buildFromTemplate(list.map((x) => ({ label: x.name.slice(0, 80), click: () => { chosen = x; } })))
+    .popup({ window: win, callback: () => setTimeout(() => (chosen ? done({ video: chosen }) : none()), 50) });
+}
+
 const sessions = {};
 function sessionOf(mode) {
   if (sessions[mode]) return sessions[mode];
   const s = sessions[mode] = session.fromPartition(`persist:${mode}`);
   noDictionary(s);
   s.setUserAgent(s.getUserAgent().replace(/ (airanis-desktop|Airanis|Electron)\/\S+/gi, ""));
-  // The microphone (dictation, tuner), notifications and the clipboard, for the app's page alone. Never the camera or the position.
-  const may = (permission, from, details = {}) => origin(from) === origin(home()) && (permission === "media"
-    ? !(details.mediaTypes || [details.mediaType]).includes("video") : ["notifications", "clipboard-sanitized-write", "fullscreen", "persistent-storage"].includes(permission));
-  s.setPermissionRequestHandler((_, permission, done, d) => done(may(permission, d.requestingUrl, d)));
-  s.setPermissionCheckHandler((_, permission, from, d) => may(permission, from, d));
+  // The microphone (dictation, tuner), notifications and the clipboard, for the app's page alone. Never the position. The
+  // camera: asked here each time, by the app itself, since the page may be a server's. The screen: chosen below.
+  const may = (permission, from) => origin(from) === origin(home())
+    && ["media", "display-capture", "notifications", "clipboard-sanitized-write", "fullscreen", "persistent-storage"].includes(permission);
+  s.setPermissionRequestHandler(async (_, permission, done, d) => {
+    if (!may(permission, d.requestingUrl)) { done(false); return; }
+    if (permission !== "media" || !(d.mediaTypes || []).includes("video")) { done(true); return; }
+    const { response } = await dialog.showMessageBox(win, { type: "question", message: t("camera"), detail: t("camera_hint"), buttons: [t("no"), t("allow")], defaultId: 1, cancelId: 0 });
+    done(response === 1);
+  });
+  s.setDisplayMediaRequestHandler(whichScreen, { useSystemPicker: true });
+  s.setPermissionCheckHandler((_, permission, from) => may(permission, from));
   if (mode === "local") { s.protocol.handle("app", serve); openToApis(s); }
   return s;
 }
@@ -310,7 +328,7 @@ else {
   app.on("before-quit", () => { quitting = true; });
   app.on("window-all-closed", () => { if (!settings.keep || !settings.mode) app.quit(); });
   app.whenReady().then(() => {
-    lang = app.getLocale().startsWith("fr") ? "fr" : "en";
+    lang = TEXTS[app.getLocale().slice(0, 2)] ? app.getLocale().slice(0, 2) : "en";
     load();
     app.setAppUserModelId("org.airanis.desktop");
     protocol.handle("app", serve);                              // the first window's session

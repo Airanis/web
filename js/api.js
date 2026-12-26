@@ -293,6 +293,15 @@ export async function occurrences(start, end) {
   return (await json(`${config.harnessPath}/calendar/occurrences?start=${start}&end=${end}`)).items || [];
 }
 
+/** Speech by the server, when it has some: {stt, tts}; a recording to text; a text to sound. */
+export async function voiceOffer() { return json(`${config.harnessPath}/voice`); }
+export async function voiceTranscribe(blob) {
+  const form = new FormData();
+  form.append("file", blob, `said.${(blob.type.split("/")[1] || "webm").split(";")[0]}`);
+  return (await json(`${config.harnessPath}/voice/transcribe?language=${config.lang}`, { method: "POST", body: form })).text || "";
+}
+export async function voiceSpeak(text, language) { return (await request(`${config.harnessPath}/voice/speak`, { method: "POST", body: { text, language } })).blob(); }
+
 /** The text of a file the browser cannot read (PDF, Word, OpenDocument…): {text, scanned}. */
 export async function extract(file) {
   return json(`${config.harnessPath}/extract`, { method: "POST", body: file,
