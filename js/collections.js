@@ -107,8 +107,13 @@ async function one(holder, group, name, go) {
     await dialog({ title: a.label, body: h("div", { class: "col-form" }, a.hint ? h("p", { class: "muted", text: a.hint }) : null,
       inputs.map(({ f, el }) => h("label", { class: f.type === "bool" ? "row" : "" }, h("span", { text: f.label }), el))), buttons: [
       { label: t("cancel"), kind: "secondary", result: null },
-      { label: a.button || a.label, value: async () => {
-        try { toast((await collect.action(group, name, a.id, Object.fromEntries(inputs.map((x) => [x.f.id, x.get()])))).message || t("col_started")); refresh(); return true; }
+      { label: a.button || a.label, kind: a.danger ? "danger" : "", value: async () => {
+        try {
+          const r = await collect.action(group, name, a.id, Object.fromEntries(inputs.map((x) => [x.f.id, x.get()])));
+          toast(r.message || t("col_started"));
+          if (typeof r.name === "string" && r.name !== name) go(r.name); else refresh();          // renamed, copied; "": no more
+          return true;
+        }
         catch (e) { toast(e.message); }
       } }] });
   }
@@ -129,7 +134,7 @@ async function one(holder, group, name, go) {
     if (!holder.contains(grid)) return;
     const was = running;
     running = (d.jobs || []).some((j) => j.state === "running");
-    clear(actions).append(...(d.actions || []).map((a) => h("button", { class: "chip", text: a.label, onclick: () => run(a) })));
+    clear(actions).append(...(d.actions || []).map((a) => h("button", { class: `chip ${a.danger ? "danger" : ""}`, text: a.label, onclick: () => run(a) })));
     drawJobs(d.jobs || []);
     if (!quiet || was && !running && !view?.choosing()) { items = d.items || []; drawItems(); }
     if (running) timer = setTimeout(() => refresh(true), EVERY);

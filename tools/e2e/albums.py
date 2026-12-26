@@ -46,7 +46,9 @@ class Albums:
                 "actions": [{"id": "all", "label": "Caption everything", "button": "Go", "hint": "Every picture.", "fields": [
                     {"id": "words", "label": "Words", "type": "text", "value": ""}, {"id": "n", "label": "How many", "type": "number", "value": 3},
                     {"id": "place", "label": "Where", "type": "choice", "value": "end", "options": [{"id": "start", "label": "Before"}, {"id": "end", "label": "After"}]},
-                    {"id": "sure", "label": "Again", "type": "bool", "value": True}]}]})
+                    {"id": "sure", "label": "Again", "type": "bool", "value": True}]},
+                    {"id": "rename", "label": "Rename", "fields": [{"id": "name", "label": "Name", "type": "text", "value": q["name"]}]},
+                    {"id": "erase", "label": "Erase", "button": "For good", "danger": True, "fields": []}]})
         if what == "file":
             p = self.albums[q["name"]][q["id"]]
             self.asked.append(("file", q.get("small", "")))
@@ -63,6 +65,9 @@ class Albums:
         if what == "caption": self.albums[b["name"]][b["id"]]["caption"] = b["text"]
         if what == "remove": [self.albums[b["name"]].pop(i) for i in b["ids"]]
         if what == "stop": self.jobs[0].update(state="stopped", stop=False)
+        if what == "action" and b["action"] == "rename":
+            self.albums[b["values"]["name"]] = self.albums.pop(b["name"]); return r.fulfill(json={"message": "Renamed", "name": b["values"]["name"]})
+        if what == "action" and b["action"] == "erase": self.albums.pop(b["name"]); return r.fulfill(json={"name": ""})
         if what == "action":
             self.jobs.insert(0, {"id": f"j{len(self.jobs)}", "label": "Captions", "state": "running", "detail": "1 of 2", "progress": 10, "stop": True})
             return r.fulfill(json={"message": "On its way"})
@@ -133,11 +138,17 @@ def steps(g, c, shot, albums):
     assert ("action", {"name": "Garden", "action": "all", "values": {"words": "blue", "n": 3, "place": "end", "sure": True}}) in albums.asked
     expect(g.locator(".col-job")).to_contain_text("1 of 2"); expect(g.locator(".col-job [role=progressbar]")).to_be_visible(); shot("6-job")
     expect(g.locator(".col-job")).to_contain_text("Done", timeout=15000); expect(cells.nth(1)).to_contain_text("Written by the server"); shot("7-done")
-    g.locator(".col-actions .chip").tap(); dialog.locator(".btn", has_text="Go").tap(); g.locator('.col-job button[title="Stop"]').first.tap(); expect(g.locator(".col-job").first).to_contain_text("Stopped")
+    g.locator(".col-actions .chip").first.tap(); dialog.locator(".btn", has_text="Go").tap(); g.locator('.col-job button[title="Stop"]').first.tap(); expect(g.locator(".col-job").first).to_contain_text("Stopped")
 
     # Taken out, after asking.
     hold(0); dialog.locator(".item", has_text="Take out").tap(); dialog.locator(".btn", has_text="Take out").tap(); expect(cells).to_have_count(1)
     g.reload(); expect(cells).to_have_count(1); expect(g.locator(".chip.on")).to_have_text("Albums")
+
+    # The whole of it, renamed: shown under its new name; erased: back to the names.
+    g.locator(".col-actions .chip", has_text="Rename").tap(); dialog.locator("input").fill("Park"); dialog.locator(".btn", has_text="Rename").tap()
+    expect(g.locator("h2")).to_have_text("Park"); expect(cells).to_have_count(1)
+    g.locator(".col-actions .chip.danger").tap(); shot("8-erase"); dialog.locator(".btn.danger", has_text="For good").tap()
+    expect(g.locator(".card.list .item")).to_have_count(1); expect(g.locator(".card.list")).not_to_contain_text("Park")
 
 
 stand = subprocess.Popen([sys.executable, "-B", str(pathlib.Path(o.store) / "tools/stand.py"), "--port", str(o.port), "--web", str(HERE)])

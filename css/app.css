@@ -320,6 +320,7 @@ a.chip { text-decoration: none; }
 .col-add:empty { display: none; }
 .col-actions { margin-bottom: 12px; }
 .col-actions:empty { display: none; }
+.col-actions .chip.danger { color: var(--danger); }
 .col-job { margin-bottom: 12px; }
 .col-job .bar { margin-top: 10px; }
 .col-job.failed .item-sub { color: var(--danger); }
