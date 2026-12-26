@@ -181,7 +181,14 @@ const bulkDelete = (remove, after) => ({ icon: "delete", label: t("delete"), dan
   after(new Set((await each(files, remove)).map((f) => f.key)));
 } });
 
-async function documents(holder, projectId, memory, nav) {
+export async function eraseDocument(d, memory) {
+  await api.indexPassages(d.memory || memory, `doc-${d.id}`, []).catch(() => {});
+  await api.removeAttachment(d.id).catch(() => {});
+  await api.remove("library", d.id);
+}
+
+/** The documents of one place: the account's, a project's, or those of an assistant kept apart. */
+export async function documents(holder, projectId, memory, nav, assistantId = null) {
   clear(holder).append(section(t("library"), iconButton("plus", t("add_documents"), () => add())), spinner());
   let docs = [];
   const draw = () => {
@@ -189,11 +196,7 @@ async function documents(holder, projectId, memory, nav) {
     clear(holder).append(section(t("library"), view && selectButton(view), viewButton(draw), iconButton("plus", t("add_documents"), () => add())));
     holder.append(h("p", { class: "intro", text: t("library_hint") }), view || empty(t("no_documents")));
   };
-  const erase = async (d) => {
-    await api.indexPassages(d.memory || memory, `doc-${d.id}`, []).catch(() => {});
-    await api.removeAttachment(d.id).catch(() => {});
-    await api.remove("library", d.id);
-  };
+  const erase = (d) => eraseDocument(d, memory);
   const list = () => fileView(docs.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map((d) => {
       const f = fromDocument(d);
       return { ...f, sub: t("n_passages", { n: d.passages || 0 }), actions: [downloadButton(f),
@@ -209,7 +212,7 @@ async function documents(holder, projectId, memory, nav) {
       try {
         const read = await textOf(file);
         if (!read.text?.trim()) throw new Error(read.scanned ? t("scanned") : t("empty_file"));
-        const doc = { id: uuid(), name: file.name, mime: file.type || "application/octet-stream", size: file.size, projectId, memory,
+        const doc = { id: uuid(), name: file.name, mime: file.type || "application/octet-stream", size: file.size, projectId, memory, ...(assistantId ? { assistantId } : {}),
           passages: 0, chars: read.text.length, createdAt: Date.now(), updatedAt: Date.now() };
         await api.putAttachment(doc.id, file, file.name);
         const parts = passages(read.text).map((x) => [x, { title: file.name, doc: doc.id }]);
@@ -221,7 +224,7 @@ async function documents(holder, projectId, memory, nav) {
       } catch (e) { toast(t("file_failed", { name: `${file.name} (${e.message})` })); }
     }
   }
-  try { docs = live(await api.list("library")).filter((d) => (d.projectId || null) === projectId); draw(); }
+  try { docs = live(await api.list("library")).filter((d) => (d.projectId || null) === projectId && (d.assistantId || null) === assistantId); draw(); }
   catch (e) { clear(holder).append(failedCard(e)); }
 }
 

@@ -47,7 +47,7 @@ def check(k):
     wrong = []
     if k["sign_in"]:
         if status != 401: wrong.append(f"no sign-in asked (HTTP {status})")
-        elif not registers(k["url"], headers): wrong.append("an app can no longer register by itself")
+        elif not k.get("key") and not registers(k["url"], headers): wrong.append("an app can no longer register by itself")
     elif status != 200 or "serverInfo" not in text: wrong.append(f"HTTP {status}")
     if k["browser"] and preflight.get("access-control-allow-origin") not in ("*", "https://app.example.org"): wrong.append("refuses web pages")
     return k["label"], wrong

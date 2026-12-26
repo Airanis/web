@@ -92,14 +92,14 @@ export async function connectionsCard(holder) {
   /** The known services (connectors.json) not added yet; the last line: any other, by its address. */
   const choose = async () => {
     const known = (await fetch("connectors.json").then((r) => r.json()).catch(() => ({ items: [] }))).items.filter((k) =>
-      (got.sign_in || !k.sign_in) && (k.browser || !config.local || config.desktop) && !got.items.some((c) => c.url === k.url));
+      (got.sign_in || !k.sign_in || k.key) && (k.browser || !config.local || config.desktop) && !got.items.some((c) => c.url === k.url));
     if (!known.length) { add(); return; }
     const box = dialog({ title: t("connection_add"), body: h("div", {}, caption(t("connectors_hint")), h("div", { class: "list" },
       h("button", { class: "item", onclick: () => { box.close(); add(); } }, h("span", { class: "item-text" },
         h("span", { class: "item-title", text: t("connector_other") }), h("span", { class: "item-sub", text: t("connector_other_hint") }))),
       known.map((k) => h("button", { class: "item", onclick: () => { box.close(); add(k); } }, h("span", { class: "item-text" },
         h("span", { class: "item-title", text: k.label }),
-        h("span", { class: "item-sub", text: `${k.text[config.lang] || k.text.en}${k.sign_in ? ` · ${t("connector_account")}` : ""}` })))))),
+        h("span", { class: "item-sub", text: `${k.text[config.lang] || k.text.en}${k.key ? ` · ${t("connector_key")}` : k.sign_in ? ` · ${t("connector_account")}` : ""}` })))))),
       buttons: [{ label: t("cancel"), kind: "secondary", result: false }] });
   };
   const add = async (known) => {
@@ -109,10 +109,13 @@ export async function connectionsCard(holder) {
     const id = h("input", { class: "field", autocomplete: "off" }), secret = h("input", { class: "field", type: "password", autocomplete: "off" });
     await dialog({ title: t("connection_add"), body: h("div", {},
       field(t("connection_url"), url), field(t("connection_name"), label), caption(t(config.local ? "connection_warning_local" : "connection_warning")),
-      h("details", {}, h("summary", { text: t("connection_more") }), field(t("connection_key"), token),
+      known?.key ? [field(t("connection_key"), token), caption(t("connector_key_hint")),
+        h("a", { href: known.key, target: "_blank", rel: "noopener noreferrer", text: t("connector_key_get") })] : null,
+      known?.key ? null : h("details", {}, h("summary", { text: t("connection_more") }), field(t("connection_key"), token),
         got.sign_in ? [field(t("connection_client"), id), field(t("connection_secret"), secret), got.redirect ? caption(t("connection_redirect", { url: got.redirect })) : null] : null)),
       buttons: [{ label: t("cancel"), kind: "secondary", result: false }, { label: t("connection_do"), value: async () => {
         if (!url.value.trim()) return undefined;
+        if (known?.key && !token.value.trim()) { toast(t("connector_key_needed")); return undefined; }
         const body = { url: url.value.trim(), label: label.value, token: token.value, client_id: id.value, client_secret: secret.value };
         return await act(() => api.addConnection(body)) || undefined;      // refused: the dialog stays, to correct
       } }] });

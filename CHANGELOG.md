@@ -6,9 +6,12 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
 
 - Settings, Backup: one encrypted file of your whole account on the server, and back (server to come).
 - Assistants: instructions, tools and ideas to start with, for one kind of help. Start a chat with one, share it with
-  people of the server, or send it as a file; what it is told can always be read first.
+  people of the server, or send it as a file; what it is told can always be read first. An assistant can have its own
+  memory and documents, apart from your other chats.
 - Connections: a list of known services to connect to (Notion, Todoist, Jira, GitLab, Kiwi.com…), beside any other by its
-  address.
+  address. GitHub, with a key you make there.
+- Computer app: a clearer first window; finds an Ollama running on the computer and offers its models; packages for macOS
+  prepared. Releases must now be signed (Windows, macOS).
 - Settings, This server: its state (services, disk, last backup, HTTPS certificates, new versions) and what to do when
   something is wrong (server to come).
 - A picture, video or document opened from a conversation: swipe, or the arrow keys, for those before and after it. The

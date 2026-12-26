@@ -293,6 +293,17 @@ export async function indexPassages(name, group, passages) {
   return json(`${config.memoryPath}/memories/${enc(name)}/bulk`, { method: "POST", body: { groupe: group, items } });
 }
 
+/** Everything in memory [name]. */
+export async function forgetAll(name) {
+  if (config.local) { for (const x of await localdb.items(name)) await localdb.forget(x.id); return; }
+  const base = `${config.memoryPath}/memories/${enc(name)}/items`;
+  for (let left = 200; left; left--) {                 // a page at a time, until none is left
+    const { items } = await json(`${base}?limit=500`);
+    if (!items?.length) return;
+    for (const x of items) await json(`${base}/${enc(x.id)}`, { method: "DELETE" });
+  }
+}
+
 // Vault ----------------------------------------------------------------------------------------------------------------
 
 let vaultSession = "", vaultUsed = 0;

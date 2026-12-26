@@ -11,6 +11,7 @@ import { attachment, pick, whole } from "./files.js";
 import { choose, whereFrom } from "./gallery.js";
 import { prefs, location } from "./prefs.js";
 import * as sentView from "./sent.js";
+import { memoryOf } from "./assistants.js";
 import * as sharing from "./sharing.js";
 import * as commands from "./commands.js";
 import { family, opens } from "./viewer.js";
@@ -78,7 +79,7 @@ function turnOptions(conv, projects) {
   const tools = only ? [...about.tools] : [...new Set([...(p?.tools || []), ...(conv.assistant?.tools || []), ...(about?.tools || [])])];
   // Shared: what I told my assistant elsewhere never comes up in front of the others, nor is this remembered as mine.
   // A project of mine keeps its own memory, which is about the project.
-  const memories = conv.sharedOwner ? [] : p ? [p.memory || `p-${p.id}`] : sharing.isShared(conv) ? [] : [config.memoryName];
+  const memories = conv.sharedOwner ? [] : p ? [p.memory || `p-${p.id}`] : sharing.isShared(conv) ? [] : [memoryOf(conv.assistant) || config.memoryName];
   const mine = prefs();
   return { instructions: [mine.instructions.trim(), instructions].filter(Boolean).join("\n\n"), tools, memories,
     think: p ? !!p.think : mine.think, explicit: about?.memory === "explicit", model: mine.model, only };
