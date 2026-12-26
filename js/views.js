@@ -13,6 +13,7 @@ import * as sharing from "./sharing.js";
 import { localSettings } from "./localviews.js";
 import { importCard, connectionsCard } from "./connections.js";
 import { serverSettings } from "./server.js";
+import { backupCard } from "./backup.js";
 
 // Small pieces -----------------------------------------------------------------------------------------------------------
 
@@ -572,6 +573,7 @@ async function general(holder, nav) {
   drawPush();
   if (who?.profile !== "child") connectionsCard(holder);
   importCard(holder, nav);
+  backupCard(holder, section, row);
   // Account
   holder.append(section(t("account")), h("div", { class: "card list" },
     row(who?.name || "", [who?.username, who?.profile === "admin" ? t("admin") : who?.profile === "child" ? t("child") : ""].filter(Boolean).join(" · "),

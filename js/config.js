@@ -29,6 +29,13 @@ export function local(v) {
 
 const TEXTS = {
   en: {
+    backup: "Backup", backup_make: "Back up my account", backup_make_hint: "Everything the server keeps of you, in one encrypted file", backup_last: "Last one from this browser: {date}",
+    backup_hint: "Chats, projects, tasks, notes, files, memories and your vault (still under its own code) go into one encrypted file. Keep it elsewhere than on the server. Without this password nobody can open it, the administrator neither.",
+    backup_password: "Password", backup_password_again: "Password again", backup_short: "The password is too short: 8 characters at least.", backup_mismatch: "The two passwords differ.",
+    backup_running: "Working…", backup_running_hint: "Keep this page open: a large account takes a few minutes.", backup_done: "Backup made. Keep the password: without it, the file is of no use.",
+    backup_restore: "Restore a backup", backup_restore_hint: "Brings back what is missing; what you changed since stays", backup_restore_confirm: "{name}: what was deleted or lost since comes back. Nothing newer is replaced.",
+    backup_restored: "Everything is back", backup_result: "Brought back: chats and documents {documents}, files {files}, memories {memories}.",
+    backup_other_vault: "The vault was left as it is: you made a new one since, and the backup's opens with another key.",
     share: "Share", share_title: "Share “{name}”", shared_with_me: "Shared with me", shared_by: "Shared by {name}", mentions: "You were mentioned", someone: "Someone",
     share_chat_hint: "They read the whole conversation and can write in it. Your personal memory is not used in a shared conversation.",
     share_project_hint: "They read all its conversations, write in them and start new ones. The answers you get there may use the project's memory.",
@@ -172,6 +179,13 @@ const TEXTS = {
     local_code: "Let the assistant run code", local_code_hint: "For exact calculations and going through your files. JavaScript, run in this browser apart from the app: no network, nothing of yours but the files of the conversation, ten seconds at most.",
   },
   fr: {
+    backup: "Sauvegarde", backup_make: "Sauvegarder mon compte", backup_make_hint: "Tout ce que le serveur garde de toi, dans un fichier chiffré", backup_last: "Dernière depuis ce navigateur : {date}",
+    backup_hint: "Conversations, projets, tâches, notes, fichiers, souvenirs et ton coffre (toujours sous son propre code) vont dans un seul fichier chiffré. Garde-le ailleurs que sur le serveur. Sans ce mot de passe, personne ne peut l'ouvrir, l'administrateur non plus.",
+    backup_password: "Mot de passe", backup_password_again: "Le même mot de passe", backup_short: "Mot de passe trop court : 8 caractères au moins.", backup_mismatch: "Les deux mots de passe sont différents.",
+    backup_running: "En cours…", backup_running_hint: "Garde cette page ouverte : un gros compte prend quelques minutes.", backup_done: "Sauvegarde faite. Garde le mot de passe : sans lui, le fichier ne sert à rien.",
+    backup_restore: "Restaurer une sauvegarde", backup_restore_hint: "Remet ce qui manque ; ce que tu as changé depuis reste", backup_restore_confirm: "{name} : ce qui a été supprimé ou perdu depuis revient. Rien de plus récent n'est remplacé.",
+    backup_restored: "Tout est revenu", backup_result: "Remis : conversations et documents {documents}, fichiers {files}, souvenirs {memories}.",
+    backup_other_vault: "Le coffre est resté tel quel : tu en as créé un nouveau depuis, et celui de la sauvegarde s'ouvre avec une autre clé.",
     share: "Partager", share_title: "Partager « {name} »", shared_with_me: "Partagées avec moi", shared_by: "Partagé par {name}", mentions: "On t'a mentionné", someone: "Quelqu'un",
     share_chat_hint: "Ces personnes lisent toute la discussion et peuvent y écrire. Ta mémoire personnelle n'est pas utilisée dans une discussion partagée.",
     share_project_hint: "Ces personnes lisent toutes ses discussions, y écrivent et en commencent de nouvelles. Les réponses que tu y reçois peuvent utiliser la mémoire du projet.",

@@ -338,3 +338,13 @@ export const vault = {
 export async function pushKey() { return json(`${config.storePath}/push/key`); }
 export async function pushSubscribe(sub) { return json(`${config.storePath}/push/subscribe`, { method: "POST", body: sub }); }
 export async function pushUnsubscribe(endpoint) { return json(`${config.storePath}/push/unsubscribe`, { method: "POST", body: { endpoint } }); }
+
+// The account's backup (gateway: /auth/backup) ------------------------------------------------------------------------
+
+/** Everything the server keeps of the person, in a file encrypted with [password]. Rejects when it is cut on the way. */
+export async function backup(password) { return (await request("/auth/backup", { method: "POST", body: { password } })).blob(); }
+
+/** Brings back what is missing from such a file: {restored, kept, files, vault, memories}. */
+export async function restore(file, password) {
+  return json("/auth/backup", { method: "PUT", body: new Blob([file], { type: "application/octet-stream" }), headers: { "X-Airanis-Password": enc(password) } });
+}
