@@ -10,6 +10,7 @@ import { widget } from "./widgets.js";
 import { attachment, pick, whole } from "./files.js";
 import { choose, whereFrom } from "./gallery.js";
 import { prefs, location } from "./prefs.js";
+import * as seal from "./seal.js";
 import * as sentView from "./sent.js";
 import { memoryOf } from "./assistants.js";
 import * as sharing from "./sharing.js";
@@ -84,6 +85,9 @@ function turnOptions(conv, projects) {
   return { instructions: [mine.instructions.trim(), instructions].filter(Boolean).join("\n\n"), tools, memories,
     think: p ? !!p.think : mine.think, explicit: about?.memory === "explicit", model: mine.model, only };
 }
+
+/** The memories a conversation reads, and may have been written to from it. */
+export const memoriesOf = (conv, projects) => turnOptions(conv, projects).memories;
 
 /**
  * Draws [conv] in [root]. ctx: {projects: Map, save(conv), changed(conv), prompt: text to put in the field,
@@ -360,7 +364,10 @@ export function render(root, conv, ctx) {
   async function answer(images = [], files = []) {
     const o = turnOptions(conv, ctx.projects);
     const messages = [];
-    if (o.instructions) messages.push({ role: "system", content: o.instructions });
+    // What the person sealed and chose to join (seal.js): never in front of the others of a shared conversation.
+    const joined = conv.sharedOwner || sharing.isShared(conv) ? "" : await seal.shared();
+    const system = [o.instructions, joined && `${t("seal_joined")}\n${joined}`].filter(Boolean).join("\n\n");
+    if (system) messages.push({ role: "system", content: system });
     // Several people wrote: the model is told who says what.
     const several = new Set(conv.messages.filter((m) => m.role === "user").map((m) => author(m)?.id)).size > 1;
     for (const m of conv.messages) if (!m.failed) {

@@ -12,7 +12,10 @@ const DEFAULTS = {
   location: false,        // send the browser's position with each message
   place: "",              // the usual place, sent when the position is unknown
   hiddenApps: [],         // mini-apps hidden from the grid
-  notifications: false,   // Web Push asked for in this browser
+  notifications: false,   // notifications asked for in this browser
+  live: "",               // its name on the store's live channel, where there is no push service (push.js)
+  liveAfter: 0,           // the last notification received there
+  device: "",             // this browser in the store's list of devices
 };
 
 export function prefs() {

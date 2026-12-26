@@ -154,6 +154,14 @@ export async function list(kind) {
   return records(await json(`${config.storePath}/entities/${enc(kind)}?records_only=1`));
 }
 
+/** One document, as the store has it now: {id, data, version, deleted}. */
+export async function one(kind, id) { return records({ records: [await json(`${config.storePath}/entities/${enc(kind)}/${enc(id)}`)] })[0]; }
+
+/** The sealing key's document; [known]: the version it replaces ("" for the first one). The store refuses otherwise (409). */
+export async function putKey(data, known) {
+  return json(`${config.storePath}/entities/sealkey/main${known ? `?known=${enc(known)}` : ""}`, { method: "PUT", body: data });
+}
+
 export async function put(kind, id, data) {
   if (config.local) return localdb.put(kind, id, data);
   return json(`${config.storePath}/entities/${enc(kind)}/${enc(id)}`, { method: "PUT", body: data });
@@ -247,8 +255,10 @@ export async function models() { return config.local ? localHarness.models() : j
 export async function adminModels(method = "GET", body) { return json(`${config.harnessPath}/admin/models`, { method, body }); }
 export async function adminPull(method, name) { return json(`${config.harnessPath}/admin/models/pull`, { method, body: name ? { name } : undefined }); }
 export async function adminTools(method = "GET", group = "", body) { return json(`${config.harnessPath}/admin/tools${group ? `/${enc(group)}` : ""}`, { method, body }); }
-/** Is the server well: {checks: [{id, state, title, text}]} (gateway). */
+/** Is the server well: {checks: [{id, state, title, text}], care: {on, update, last}} (gateway). */
 export async function adminState() { return json("/admin/state"); }
+/** Asks the machine for a "backup" or an "update" (gateway care.py). */
+export async function adminCare(what) { return json("/admin/care", { method: "POST", body: { do: what } }); }
 export async function adminLimits(method = "GET", rules) { return json("/admin/limits", { method, body: rules && { rules } }); }
 
 /** Whose access is cut, and cutting it or giving it back (administrators; the gateway's): {editable, cut: [{id, at, by}], background}. */
@@ -292,6 +302,10 @@ export async function indexPassages(name, group, passages) {
   const items = passages.map(([text, meta], i) => ({ id: `${group}-${i}`, text, meta }));
   return json(`${config.memoryPath}/memories/${enc(name)}/bulk`, { method: "POST", body: { groupe: group, items } });
 }
+
+/** What memory [name] drew from a conversation. */
+export async function forgetConversation(name, id) { return json(`${config.memoryPath}/memories/${enc(name)}/conversations/${enc(id)}`, { method: "DELETE" }); }
+export async function remember(name, text) { return json(`${config.memoryPath}/memories/${enc(name)}/store`, { method: "POST", body: { text, kind: "fact" } }); }
 
 /** Everything in memory [name]. */
 export async function forgetAll(name) {
@@ -351,6 +365,13 @@ export const vault = {
 export async function pushKey() { return json(`${config.storePath}/push/key`); }
 export async function pushSubscribe(sub) { return json(`${config.storePath}/push/subscribe`, { method: "POST", body: sub }); }
 export async function pushUnsubscribe(endpoint) { return json(`${config.storePath}/push/unsubscribe`, { method: "POST", body: { endpoint } }); }
+
+/** The devices told of something: {types, devices: [{id, label, kind, off, hidden, live}]} (store devices.py). */
+export async function pushDevices() { return json(`${config.storePath}/push/devices`); }
+export async function pushDevice(id, change) { return json(`${config.storePath}/push/devices/${enc(id)}`, { method: change ? "PUT" : "DELETE", body: change }); }
+export async function pushTest(id) { return json(`${config.storePath}/push/devices/${enc(id)}/test`, { method: "POST", body: {} }); }
+/** The live channel, open as long as [signal] lets it: a Response to read line by line. */
+export async function pushLive(device, after, signal) { return request(`${config.storePath}/push/live?device=${enc(device)}&after=${after}`, { signal }); }
 
 // The account's backup (gateway: /auth/backup) ------------------------------------------------------------------------
 

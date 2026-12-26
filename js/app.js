@@ -12,6 +12,8 @@ import * as miniapp from "./miniapp.js";
 import * as views from "./views.js";
 import { assistants } from "./assistants.js";
 import * as push from "./push.js";
+import * as seal from "./seal.js";
+import { sealNow } from "./sealview.js";
 import * as sharing from "./sharing.js";
 import { prefs } from "./prefs.js";
 import { firstRun } from "./localviews.js";
@@ -159,10 +161,14 @@ function showChat(conv, prompt = "", files = []) {
       const input = h("input", { class: "field", value: conv.title || "" });
       const choice = await dialog({ title: conv.title || t("rename"), body: h("div", { class: "form-field" }, h("label", { text: t("title_prompt") }), input), buttons: [
         { label: t("delete"), kind: "danger", result: "delete" },
+        ...(seal.offered() && !sharing.isShared(conv) && !chat.busy(conv) ? [{ label: t("seal_do"), kind: "secondary", result: "seal" }] : []),
         { label: t("cancel"), kind: "secondary", result: null },
         { label: t("rename"), value: () => "rename" },
       ] });
       if (choice === "rename" && input.value.trim()) { conv.title = input.value.trim(); conv.updatedAt = Date.now(); save(conv); showChat(conv); }
+      if (choice === "seal" && await sealNow(conv.title || "…", async () => { await saving.get(conv.id); await seal.sealConversation(conv.id, chat.memoriesOf(conv, state.projects)); })) {
+        state.conversations.delete(conv.id); drawDrawer(); go("#/library/sealed");
+      }
       if (choice === "delete" && await dialog({ title: t("delete_confirm"), body: h("p", { text: sharing.isShared(conv) ? t("delete_shared", { name: conv.title }) : conv.title }),
         buttons: [{ label: t("cancel"), kind: "secondary", result: false }, { label: t("delete"), kind: "danger", result: true }] })) {
         state.conversations.delete(conv.id);
@@ -328,6 +334,7 @@ async function render() {
 
 window.addEventListener("hashchange", route);
 window.addEventListener("airanis-signed-out", route);
+window.addEventListener("airanis-open", async (e) => { await loadConversations().catch(() => {}); go(e.detail); });      // a notification (push.js)
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", async (e) => {
   const d = e.data || {};

@@ -11,6 +11,9 @@ import { groups as collectionGroups, bulkAdd } from "./collect.js";
 import { collections } from "./collections.js";
 import { prefs, setPref } from "./prefs.js";
 import * as push from "./push.js";
+import { notificationsCard } from "./devices.js";
+import * as seal from "./seal.js";
+import { sealedView, sealNow } from "./sealview.js";
 import * as sharing from "./sharing.js";
 import { localSettings } from "./localviews.js";
 import { importCard, connectionsCard } from "./connections.js";
@@ -141,7 +144,7 @@ async function editProject(nav, x) {
 
 export function library(body, nav, tab = "documents") {
   const p = page(body);
-  const tabs = [["documents", t("documents")], ["creations", t("creations")], ["vault", t("vault")]];
+  const tabs = [["documents", t("documents")], ["creations", t("creations")], ["vault", t("vault")], ...(seal.offered() ? [["sealed", t("sealed")]] : [])];
   const chip = ([k, label]) => h("button", { class: `chip ${k === tab || tab.startsWith(`${k}/`) ? "on" : ""}`, text: label, onclick: () => nav.go(`#/library/${k}`) });
   const chips = h("div", { class: "chips", style: { marginBottom: "12px" } }, tabs.map(chip)), holder = h("div");
   p.append(chips, holder);
@@ -159,6 +162,7 @@ export function library(body, nav, tab = "documents") {
   }
   if (tab === "creations") creations(holder, nav);
   else if (tab === "vault") vaultView(holder, nav);
+  else if (tab === "sealed" && seal.offered()) sealedView(holder, nav);
   else documents(holder, null, config.memoryName, nav);
 }
 
@@ -213,6 +217,9 @@ export async function documents(holder, projectId, memory, nav, assistantId = nu
   const list = () => fileView(docs.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map((d) => {
       const f = fromDocument(d);
       return { ...f, sub: t("n_passages", { n: d.passages || 0 }), actions: [downloadButton(f),
+        seal.offered() && !d.projectId && !d.assistantId ? iconButton("lock", `${t("seal_do")} ${d.name}`, async () => {
+          if (await sealNow(d.name, () => seal.sealDocument(d, memory, () => erase(d)))) { docs = docs.filter((x) => x.id !== d.id); draw(); }
+        }, "small") : null,
         iconButton("delete", t("delete"), async () => {
           if (!await confirm(t("delete_document"), d.name)) return;
           try { await erase(d); docs = docs.filter((x) => x.id !== d.id); draw(); } catch (e) { toast(e.message); }
@@ -442,6 +449,10 @@ export async function note(body, nav, id, setTitle) {
   title.addEventListener("input", later); text.addEventListener("input", later);
   window.addEventListener("hashchange", () => { if (timer) save(); }, { once: true });
   p.append(title, text, h("div", { class: "row", style: { justifyContent: "space-between", marginTop: "8px" } }, state,
+    seal.offered() ? h("button", { class: "btn secondary", text: t("seal_do"), onclick: async () => {
+      await save();
+      if (n && await sealNow(heading(n), () => seal.sealNote(n))) { clearTimeout(timer); timer = 0; nav.go("#/library/sealed"); }
+    } }) : null,
     h("button", { class: "btn danger", text: t("delete"), onclick: async () => {
       if (!n) { nav.go("#/notes"); return; }
       if (!await confirm(t("delete_note"), heading(n))) return;
@@ -572,21 +583,7 @@ async function general(holder, nav) {
       setPref("location", v);
       if (v && navigator.geolocation) navigator.geolocation.getCurrentPosition(() => {}, () => toast(t("location_refused")));
     }), h("p", { class: "caption", text: t("send_location_hint") }), field(t("usual_place"), place)));
-  // Notifications
-  const state = h("p", { class: "caption" });
-  const box = h("div", { class: "card" });
-  const drawPush = async () => {
-    clear(box);
-    const s = await push.state();
-    box.append(checkbox(t("notifications_on"), s.on, async (v) => {
-      try { if (v) await push.enable(); else await push.disable(); } catch (e) { toast(e.message); }
-      drawPush();
-    }), state);
-    state.textContent = s.reason ? t(s.reason) : t("notifications_hint");
-    if (s.reason && s.reason !== "push_denied") box.querySelector("input").disabled = true;
-  };
-  holder.append(section(t("notifications")), box);
-  drawPush();
+  notificationsCard(holder, section);
   if (who?.profile !== "child") connectionsCard(holder);
   importCard(holder, nav);
   backupCard(holder, section, row);
@@ -594,7 +591,7 @@ async function general(holder, nav) {
   holder.append(section(t("account")), h("div", { class: "card list" },
     row(who?.name || "", [who?.username, who?.profile === "admin" ? t("admin") : who?.profile === "child" ? t("child") : ""].filter(Boolean).join(" · "),
       { lead: icon("account") }),
-    row(t("sign_out"), "", { lead: icon("logout"), onclick: async () => { await push.disable().catch(() => {}); try { await auth.signOut(); location.hash = ""; } catch (e) { toast(`${t("unavailable")} (${e.message})`); } } })));
+    row(t("sign_out"), "", { lead: icon("logout"), onclick: async () => { await push.disable().catch(() => {}); await seal.close(); try { await auth.signOut(); location.hash = ""; } catch (e) { toast(`${t("unavailable")} (${e.message})`); } } })));
   // New versions of the server's services, when its administrator turned that on (gateway.toml, check_releases).
   if (who?.profile === "admin") {
     const news = h("div");

@@ -48,7 +48,7 @@ def scenario(browser, errors):
     g.locator('input[placeholder="https://api.openai.com/v1"]').blur()
 
     # An outside service, with its sign-in in another tab.
-    add = lambda url: (g.get_by_role("button", name="Add a service" if en else "Ajouter un service").click(), g.locator('.dialog input[type="url"]').fill(url), g.locator(".dialog footer .btn").last.click())
+    add = lambda url: (g.get_by_role("button", name="Add a service" if en else "Ajouter un service").click(), g.locator(".dialog .item", has_text="Another service" if en else "Un autre service").click(), g.locator('.dialog input[type="url"]').fill(url), g.locator(".dialog footer .btn").last.click())
     add("http://mcp.example.org/mcp"); expect(g.locator(".toast")).to_contain_text("https://"); shot("connection-add")
     g.locator(".dialog footer .btn").first.click()
     add(f"http://127.0.0.1:{garden.server_port}/mcp")

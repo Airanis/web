@@ -24,6 +24,12 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
   a new chat, send them to another app, download them, put them in the vault or delete them.
 - Creations of the tools the server calls discreet are hidden until asked for (server to come).
 - Videos play in the page: add `media-src 'self' blob:` to your Content-Security-Policy (README).
+- Sealed things: a conversation, a note, a document or something to remember, encrypted in the browser with a key the server
+  does not have. The assistant cannot read them any more; undo it to use them again (server to come).
+- Notifications: Settings lists your devices, what each is told, with or without the content. The computer app and browsers
+  without a push service receive them while they run (server to come).
+- Settings, This server: back up and update from the app, once `airanis.sh care on` was run on the machine; administrators
+  are told when something is wrong (server to come).
 
 ## 0.2.0
 

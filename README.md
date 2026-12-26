@@ -54,8 +54,12 @@ Apache-2.0. Part of [Airanis](https://github.com/airanis).
   or a sign-in on the service's own page.
 - **Continue from a message**: a copy of the conversation up to it goes on by itself, the first one stays as it was.
 - **Cutting someone's access** (Settings › People, administrators): at once on all their devices, and given back the same way.
-- **Notifications** (Web Push): reminders, finished work, messages and mentions, from the store (`[push]` with a VAPID
-  key); a touch opens the conversation.
+- **Notifications**: reminders, finished work, messages, mentions and, for administrators, the server's state; a touch opens
+  the conversation. By Web Push (the store's `[push]` with a VAPID key), else as long as the page is open. Settings lists the
+  person's devices: what each is told, with or without the content.
+- **Sealed** (Library): a conversation, a note, a document or something to remember, encrypted in the browser with a key the
+  server does not have (`js/seal.js`; format in the store's README). The assistant cannot read it any more, unless a file is
+  attached to a chat or a memory joined to the messages. Not for children's accounts: a lost passphrase is lost for good.
 - **Settings › Usage**: the harness's usage log (summary, each tool, mini-apps, accounts for administrators).
 - **Widgets**: markdown, list, stats, chart (bars, lines), table, gallery, file (download); any other type is shown as
   its data.
@@ -106,7 +110,8 @@ It has its icon near the clock, stays there when the window is closed, comes bac
 the computer; the File menu turns each of these off. The pages cannot reach the computer (sandboxed, no Node.js, no
 preload); links open in the browser. It asks for nothing by itself: no telemetry, no spelling dictionaries, no search for new
 versions (Help › Versions opens the page). Signing in to an outside service opens the browser, which comes back to
-`http://127.0.0.1:47813/connected`, listened to on this computer only while it is waited for. Notifications of the server (Web Push) do not reach it. The files are not signed: Windows
+`http://127.0.0.1:47813/connected`, listened to on this computer only while it is waited for. The server's notifications
+reach it while it runs, its window closed included. The files are not signed: Windows
 shows a warning at the installation.
 
 ```bash
@@ -114,6 +119,7 @@ cd desktop && npm ci && bash prepare.sh   # DRAFT=1: with the changes not commit
 npx install-electron && npm start         # try it
 npm run dist                              # the packages, in dist/
 node test/run.mjs out dist/linux-unpacked/airanis    # end-to-end test (needs a display, or xvfb-run)
+node test/notify.mjs python3 ../../store npx electron .    # notifications, against the store
 ```
 
 ## Install
@@ -209,4 +215,5 @@ Copyright 2026 Vincent (airanis.org).
 
 `tools/e2e/run.py` plays three people in a real browser (Playwright) against the real store and a stand-in for the
 assistant (`tools/stand.py` of the [store](https://github.com/Airanis/store), checked out beside this repository).
-`tools/e2e/commands.py` checks the "/" commands in the same way.
+`tools/e2e/commands.py` checks the "/" commands in the same way, `seal.py` what is sealed, `devices.py` notifications without a
+push service and the server's care.

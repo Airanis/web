@@ -137,7 +137,11 @@ function sessionOf(mode) {
 function outside(url) { if (/^(https?|mailto):/i.test(url)) shell.openExternal(url); }
 
 app.on("web-contents-created", (_, contents) => {
-  contents.setWindowOpenHandler(({ url }) => { outside(url); return { action: "deny" }; });
+  contents.setWindowOpenHandler(({ url }) => {
+    // A touch on a notification (web js/push.js): the page cannot show its own hidden window.
+    if (url === "airanis:show") { if (contents === win?.webContents) show(); } else outside(url);
+    return { action: "deny" };
+  });
   const guard = (e) => {
     // With a server, the sign-in goes through its identity provider, which may be anywhere on https.
     const o = origin(e.url);
@@ -173,7 +177,11 @@ function place() {
 function openMain(hidden = false) {
   win?.destroy();
   const mine = win = new BrowserWindow({ ...place(), minWidth: 380, minHeight: 480, show: false, icon: ICON, title: "Airanis", backgroundColor: background(), autoHideMenuBar: true,
-    webPreferences: { ...SAFE, session: sessionOf(settings.mode) } });
+    // Hidden, it still listens for notifications (web js/push.js): Chromium would slow it down.
+    webPreferences: { ...SAFE, session: sessionOf(settings.mode), backgroundThrottling: false } });
+  mine.webContents.on("dom-ready", () => {
+    if (origin(mine.webContents.getURL()) === origin(home())) mine.webContents.executeJavaScript("window.airanisDesktop = true; window.dispatchEvent(new Event('airanis-desktop'))").catch(() => {});
+  });
   if (!hidden) mine.once("ready-to-show", () => mine.show());
   mine.on("close", (e) => {
     save({ bounds: mine.getNormalBounds() });
