@@ -24,6 +24,8 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
   a new chat, send them to another app, download them, put them in the vault or delete them.
 - Creations of the tools the server calls discreet are hidden until asked for (server to come).
 - Videos play in the page: add `media-src 'self' blob:` to your Content-Security-Policy (README).
+- Settings, People: invite someone. Their account is made at the sign-in server, as an adult or a child, and the invitation
+  can be taken back (server to come, with a provider that speaks SCIM 2.0).
 - Sealed things: a conversation, a note, a document or something to remember, encrypted in the browser with a key the server
   does not have. The assistant cannot read them any more; undo it to use them again (server to come).
 - Notifications: Settings lists your devices, what each is told, with or without the content. The computer app and browsers

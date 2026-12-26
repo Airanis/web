@@ -35,6 +35,7 @@ def scenario(browser, errors, people):
     def person(user, name, phone=False):
         c = browser.new_context(service_workers="block", viewport={"width": 420 if phone else 1100, "height": 800})
         c.add_cookies([{"name": "stand-session", "value": token(user, name), "url": site}])
+        c.route("**/admin/provisioning", lambda r: r.fulfill(json={"enabled": False}))      # the gateway's, not in the stand
         g = c.new_page()
         g.set_default_timeout(8000)
         g.on("pageerror", lambda e: errors.append(f"{user}: {e}"))

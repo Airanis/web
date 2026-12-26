@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Settings › This server in a real browser: models, a download, who may use the tools, an MCP server, limits.
+"""Settings › This server in a real browser: models, a download, who may use the tools, an MCP server, limits; inviting
+someone (Settings › People).
 
   tools/e2e/server.py [--store ../store] [--chrome path/to/chrome] [--out captures/]
 
@@ -30,7 +31,7 @@ class Server:
         def tool(i, label, category, profiles, n=2): return {"id": i, "label": label, "description": f"About {label.lower()}.", "category": category, "functions": n, "profiles": profiles, "changed": False, "added": False, "url": ""}
         self.tools = [tool("weather", "Weather", "info", ["user", "child"]), tool("web", "Web search", "info", ["user"], None), tool("tasks", "Tasks", "organisation", ["user", "child"])]
         self.limits = {"editable": True, "changed": False, "rules": [], "routes": [{"name": "harness", "prefix": "/api/harness"}]}
-        self.calls = []
+        self.invitations, self.calls = [], []
 
     def __call__(self, route):
         r = route.request
@@ -59,6 +60,15 @@ class Server:
             if r.method == "PUT": self.limits |= {"changed": True, "rules": [{**blank, **x, "name": x.get("name") or f"app-{i}"} for i, x in enumerate(body["rules"])]}
             if r.method == "DELETE": self.limits |= {"changed": False, "rules": []}
             return route.fulfill(json=self.limits)
+        if path == "people":                    # the store's own administrator is someone else
+            return route.fulfill(json={"people": [{"id": "noemie", "name": "Noémie", "profile": "admin", "lastSeen": 1, "devices": [], "groups": []}], "groups": []})
+        if path == "provisioning":
+            if r.method == "GET": return route.fulfill(json={"enabled": True, "activation": "Look at your mail.", "revocable": True, "invitations": self.invitations})
+            if body["email"].startswith("taken"): return route.fulfill(status=400, json={"detail": "This address already has an account."})
+            self.invitations.insert(0, {"id": "p/1", "at": int(time.time() * 1000), "by": "noemie", **body})
+            return route.fulfill(json={**self.invitations[0], "activation": "Look at your mail."})
+        if path == "provisioning/p%2F1":
+            self.invitations.clear(); return route.fulfill(json={"invitations": []})
         if path == "state":
             return route.fulfill(json={"at": 1, "checks": [{"id": "backup", "state": "warn", "title": "Backup of the server", "text": "None known."},
                                                            {"id": "store", "state": "ok", "title": "store", "text": "Running, version 0.4.0."}]})
@@ -69,7 +79,7 @@ def signed_in(browser, errors, groups, server):
     c = browser.new_context(service_workers="block", viewport={"width": 1100, "height": 900})
     token = f"{b64({'alg': 'none'})}.{b64({'sub': 'noemie', 'groups': groups, 'preferred_username': 'noemie', 'name': 'Noémie', 'exp': int(time.time()) + 9000})}.x"
     c.add_cookies([{"name": "stand-session", "value": token, "url": site}])
-    c.route("**/admin/models**", server); c.route("**/admin/models/pull", server); c.route("**/admin/tools**", server); c.route("**/admin/tools/*", server); c.route("**/admin/limits", server); c.route("**/admin/state", server)
+    c.route("**/admin/models**", server); c.route("**/admin/models/pull", server); c.route("**/admin/tools**", server); c.route("**/admin/tools/*", server); c.route("**/admin/limits", server); c.route("**/admin/state", server); c.route("**/admin/provisioning**", server); c.route("**/admin/people", server); c.route("**/admin/provisioning/*", server)
     g = c.new_page(); g.set_default_timeout(8000)
     g.on("pageerror", lambda e: errors.append(str(e)))
     g.on("console", lambda m: errors.append(m.text) if m.type == "error" and "400" not in m.text else None)
@@ -133,6 +143,19 @@ def scenario(browser, errors):
     expect(row).to_contain_text("5 a minute, 50 a day"); assert s.calls[-1][2]["rules"][0]["name"] == "app-0"
     g.screenshot(path=str(out / "server.png"), full_page=True)
     row.get_by_role("button", name="Delete").click(); expect(g.locator("body")).to_contain_text("No limit.")
+    # Inviting someone: refused, then done, then taken back
+    g.goto(site + "/#/settings/people"); g.get_by_role("button", name="Invite someone").click()
+    box = g.locator(".dialog"); box.get_by_label("Email address").fill("taken@example.org"); box.get_by_role("button", name="Invite", exact=True).click()
+    expect(box.get_by_role("alert")).to_have_text("This address already has an account.")
+    box.get_by_label("Email address").fill("sam@example.org"); box.get_by_label("Name").fill("Sam"); box.get_by_label("Profile").select_option("child")
+    g.screenshot(path=str(out / "invite-form.png")); box.get_by_role("button", name="Invite", exact=True).click()
+    expect(g.locator(".dialog")).to_contain_text("Look at your mail."); expect(g.locator(".dialog")).to_contain_text(site); g.screenshot(path=str(out / "invite-done.png"))
+    g.get_by_role("button", name="OK").click()
+    assert ("POST", "provisioning", {"email": "sam@example.org", "name": "Sam", "profile": "child"}) in s.calls, s.calls
+    invited = g.locator(".item", has_text="sam@example.org"); expect(invited).to_contain_text("child"); invited.click()
+    expect(g.locator(".dialog")).to_contain_text("Cut access"); g.screenshot(path=str(out / "invite-back.png")); g.get_by_role("button", name="Delete the account").click()
+    expect(invited).to_have_count(0); assert s.calls[-1][:2] == ("DELETE", "provisioning/p%2F1"), s.calls[-1]
+    g.goto(site + "/#/settings/server")
     # An older server, then someone who is not an administrator
     g.set_viewport_size({"width": 390, "height": 800}); g.locator("summary", has_text="Information").click() if not info.get_attribute("open") and info.get_attribute("open") != "" else None
     g.screenshot(path=str(out / "server-phone.png"), full_page=True)
@@ -156,4 +179,4 @@ try:
 finally:
     stand.terminate(); stand.wait()
 if failed or errors: print("FAILED", failed or "", *errors, sep="\n"); sys.exit(1)
-print("OK: this server's models, tools and limits. Captures in", out)
+print("OK: this server's models, tools and limits, invitations. Captures in", out)

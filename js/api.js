@@ -261,6 +261,10 @@ export async function adminState() { return json("/admin/state"); }
 export async function adminCare(what) { return json("/admin/care", { method: "POST", body: { do: what } }); }
 export async function adminLimits(method = "GET", rules) { return json("/admin/limits", { method, body: rules && { rules } }); }
 
+/** Invitations (administrators; the gateway's, when its sign-in provider can make accounts): {enabled, activation, revocable, invitations}. */
+export async function provisioning() { return json("/admin/provisioning"); }
+export async function provision(person) { return json("/admin/provisioning", { method: "POST", body: person }); }
+export async function unprovision(id) { return json(`/admin/provisioning/${enc(id)}`, { method: "DELETE" }); }
 /** Whose access is cut, and cutting it or giving it back (administrators; the gateway's): {editable, cut: [{id, at, by}], background}. */
 export async function access() { return json("/admin/access"); }
 export async function setAccess(person, cut) { return json(`/admin/access/${enc(person)}`, { method: "PUT", body: { cut } }); }

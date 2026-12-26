@@ -624,6 +624,7 @@ async function people(holder) {
   if (auth.profile()?.profile !== "admin") { holder.append(empty(t("unavailable"))); return; }
   holder.append(spinner());
   let data, cut = null;                     // cut: whose access is cut; null when the gateway is older
+  let invites = null;                       // null: accounts are made at the sign-in server only
   const label = (p) => ({ admin: t("admin"), child: t("child"), user: t("person"), "": p.lastSeen ? t("person") : t("people_never") })[p.profile] ?? p.profile;
   const nameOf = (id) => data.people.find((p) => p.id === id)?.name || id.split(":").pop();
 
@@ -636,7 +637,7 @@ async function people(holder) {
   }
 
   async function load() {
-    try { [data, cut] = await Promise.all([api.people(), api.access().catch(() => null)]); } catch (e) { clear(holder).append(failedCard(e)); return; }
+    try { [data, cut, invites] = await Promise.all([api.people(), api.access().catch(() => null), api.provisioning().then((x) => x.enabled ? x : null, () => null)]); } catch (e) { clear(holder).append(failedCard(e)); return; }
     draw();
   }
   /** Makes the change, then shows what the server has; what was refused is said. */
@@ -651,7 +652,38 @@ async function people(holder) {
         row(t("group_new"), "", { lead: icon("plus"), onclick: () => ask(t("group_new"), "", (v) => run(() => api.makeGroup(v))) })),
       section(t("people")), h("p", { class: "caption", text: t("people_hint") }),
       h("div", { class: "card list" }, data.people.map((p) => row(p.name, [isCut(p) ? t("people_cut") : "", label(p), ...p.groups.map((n) => data.groups.find((g) => g.name === n)?.label || n)].filter(Boolean).join(" · ")
-        + (p.devices.length ? ` — ${p.devices.map((d) => d.name).join(", ")}` : ""), { onclick: () => person(p) }))));
+        + (p.devices.length ? ` — ${p.devices.map((d) => d.name).join(", ")}` : ""), { onclick: () => person(p) })),
+        invites && row(t("invite_person"), "", { lead: icon("plus"), onclick: invite })));
+    if (invites?.invitations.length) holder.append(section(t("invitations")), h("p", { class: "caption", text: t("invitations_hint") }),
+      h("div", { class: "card list" }, invites.invitations.map((i) => row(i.name || i.email,
+        [i.name ? i.email : "", t(i.profile === "child" ? "child" : "person"), ago(i.at, config.lang)].filter(Boolean).join(" · "),
+        { onclick: invites.revocable ? () => takeBack(i) : null }))));
+  }
+
+  /** A new person: their account is made at the sign-in server, which says how they start. */
+  async function invite() {
+    const email = h("input", { class: "field", type: "email", maxlength: 254, autocomplete: "off", "aria-label": t("invite_email") });
+    const name = h("input", { class: "field", maxlength: 200, autocomplete: "off", "aria-label": t("name") });
+    const who = h("select", { class: "field", "aria-label": t("invite_profile") }, h("option", { value: "user", text: t("invite_adult") }), h("option", { value: "child", text: t("child") }));
+    const wrong = h("p", { class: "wrong", role: "alert", hidden: true });
+    let busy = false;
+    const send = async () => {
+      if (busy) return undefined;
+      busy = true; wrong.hidden = true;
+      try { return await api.provision({ email: email.value.trim(), name: name.value.trim(), profile: who.value }); }
+      catch (e) { wrong.textContent = e.message; wrong.hidden = false; return undefined; } finally { busy = false; }
+    };
+    const made = await dialog({ title: t("invite_person"), body: h("div", {}, field(t("invite_email"), email), field(t("name"), name), field(t("invite_profile"), who),
+      h("p", { class: "caption", text: t("invite_hint") }), wrong), buttons: [{ label: t("cancel"), kind: "secondary", result: null }, { label: t("invite_do"), value: send }] });
+    if (!made) return;
+    await load();
+    await dialog({ title: t("invited", { name: made.name || made.email }), body: h("div", {}, h("p", { text: made.activation || t("invite_activation") }),
+      h("p", { text: t("invite_address") }), h("pre", { class: "raw", text: location.origin })), buttons: [done] });
+  }
+
+  async function takeBack(i) {
+    if (await dialog({ title: t("invite_back_title", { name: i.name || i.email }), body: h("p", { text: t("invite_back_confirm") }), buttons: [
+      { label: t("cancel"), kind: "secondary", result: false }, { label: t("invite_back"), kind: "danger", result: true }] })) await run(() => api.unprovision(i.id));
   }
 
   const switches = (items) => h("div", {}, items.map(([text, on, change]) => checkbox(text, on, (v) => run(() => change(v)))));
