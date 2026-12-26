@@ -92,6 +92,8 @@ a { color: var(--link); }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn.wide { width: 100%; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tabs-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
+.tabs-row .chips { flex: 1; min-width: 0; }
 .chips.scroll-x { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
 .chip {
   border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 999px; padding: 6px 14px;

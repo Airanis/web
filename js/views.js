@@ -145,26 +145,33 @@ async function editProject(nav, x) {
 
 export function library(body, nav, tab = "documents") {
   const p = page(body);
+  let holder = h("div");
   const tabs = [["documents", t("documents")], ["creations", t("creations")], ["vault", t("vault")], ...(seal.offered() ? [["sealed", t("sealed")]] : [])];
   const chip = ([k, label]) => h("button", { class: `chip ${k === tab || tab.startsWith(`${k}/`) ? "on" : ""}`, text: label, onclick: () => nav.go(`#/library/${k}`) });
-  const chips = h("div", { class: "chips", style: { marginBottom: "12px" } }, tabs.map(chip)), holder = h("div");
-  p.append(chips, holder);
+  const chips = h("div", { class: "chips" }, tabs.map(chip));
+  // What the open tab shows, asked of the server again: in a new place, so that an answer still on its way is not added to it.
+  const refresh = iconButton("refresh", t("refresh"), () => { const next = h("div"); holder.replaceWith(next); holder = next; show(); }, "small");
+  p.append(h("div", { class: "tabs-row" }, chips, refresh), holder);
   // One more tab per tool server that keeps collections of pictures: "in.<group>", then "/<name>" of the one open.
   const known = collectionGroups();
   known.then((all) => chips.append(...all.map((g) => chip([`in.${g.group}`, g.label]))));
-  if (tab.startsWith("in.")) {
-    const [group, ...rest] = tab.slice(3).split("/");
-    known.then((all) => {
-      const g = all.find((x) => x.group === group);
-      if (g) collections(holder, group, g.label, rest.join("/"), (name, id) => nav.go(`#/library/in.${group}${name ? `/${encodeURIComponent(name)}${id ? `/${encodeURIComponent(id)}` : ""}` : ""}`), g.fixed);
-      else holder.append(empty(t("unavailable")));
-    });
-    return;
+  show();
+
+  function show() {
+    if (tab.startsWith("in.")) {
+      const [group, ...rest] = tab.slice(3).split("/"), here = holder;
+      known.then((all) => {
+        const g = all.find((x) => x.group === group);
+        if (g) collections(here, group, g.label, rest.join("/"), (name, id) => nav.go(`#/library/in.${group}${name ? `/${encodeURIComponent(name)}${id ? `/${encodeURIComponent(id)}` : ""}` : ""}`), g.fixed);
+        else here.append(empty(t("unavailable")));
+      });
+      return;
+    }
+    if (tab === "creations") creations(holder, nav);
+    else if (tab === "vault") vaultView(holder, nav);
+    else if (tab === "sealed" && seal.offered()) sealedView(holder, nav);
+    else documents(holder, null, config.memoryName, nav);
   }
-  if (tab === "creations") creations(holder, nav);
-  else if (tab === "vault") vaultView(holder, nav);
-  else if (tab === "sealed" && seal.offered()) sealedView(holder, nav);
-  else documents(holder, null, config.memoryName, nav);
 }
 
 const downloadButton = (f) => iconButton("download", t("download"), async () => { try { saveBlob(await f.load(), f.name); } catch (e) { toast(e.message); } }, "small");

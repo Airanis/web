@@ -67,18 +67,10 @@ async function catalogue(holder, group, label, open, go) {
     const link = /^https:\/\//.test(d.link || "") ? h("a", { class: "btn", href: d.link, target: "_blank", rel: "noopener noreferrer", text: d.link_label || d.link }) : null;
     const said = h("div", { class: "card md" });
     said.innerHTML = markdown(d.text);
-    const act = async (a) => {
-      if (a.danger && !await dialog({ title: a.label, body: h("p", { text: "Cette suppression est définitive." }), buttons: [
-        { label: t("cancel"), kind: "secondary", result: false }, { label: a.label, kind: "danger", result: true }] })) return;
-      try {
-        const r = await collect.action(group, name, a.id, a.danger ? { confirm: true } : {});
-        toast(r.message || "");
-        if (r.name === "") go(name); else await page();
-      } catch (e) { toast(e.message); }
-    };
-    const actions = (d.actions || []).map((a) => iconButton(a.icon || "more", a.label, () => act(a), a.danger ? "danger" : ""));
+    const again = (r) => { if (r.name === "") go(name); else page().catch((e) => toast(e.message)); };
+    const actions = (d.actions || []).map((a) => iconButton(ACTION_ICONS.includes(a.icon) ? a.icon : "more", a.label, () => runNow(group, name, a, again), a.danger ? "danger" : ""));
     redraw = () => clear(holder).append(title(d.title || id, iconButton("back", t("back"), () => go(name)), ...actions, pictures.length ? eye() : null),
-      said, link && h("p", {}, link), pictures.length ? h("h3", { text: "Photos créées avec ce LoRA" }) : null, pictures.length ? fileView(files(pictures)) : null);
+      said, link && h("p", {}, link), pictures.length && d.items_label ? h("h3", { text: d.items_label }) : null, pictures.length ? fileView(files(pictures)) : null);
     redraw();
   }
 
@@ -94,6 +86,38 @@ async function catalogue(holder, group, label, open, go) {
   }
   try { await (id ? page() : grid()); }
   catch (e) { clear(holder).append(title(label, id ? iconButton("back", t("back"), () => go(name)) : null), failed(e)); }
+}
+
+/** One of the server's own buttons: what it does and its fields, then it runs; [done](what it said). */
+async function ask(group, name, a, done) {
+  const inputs = (a.fields || []).map((f) => {
+    const value = f.value ?? "";
+    const el = f.type === "choice" ? h("select", { class: "field" }, (f.options || []).map((x) => h("option", { value: x.id, text: x.label, selected: x.id === value })))
+      : f.type === "bool" ? h("input", { type: "checkbox", checked: !!value }) : h("input", { class: "field", type: f.type === "number" ? "number" : "text", placeholder: f.hint || "" });
+    if (f.type !== "choice" && f.type !== "bool") el.value = value;
+    return { f, el, get: () => f.type === "bool" ? el.checked : f.type === "number" ? Number(el.value) : el.value };
+  });
+  await dialog({ title: a.label, body: h("div", { class: "col-form" }, a.hint ? h("p", { class: "muted", text: a.hint }) : null,
+    inputs.map(({ f, el }) => h("label", { class: f.type === "bool" ? "row" : "" }, h("span", { text: f.label }), el))), buttons: [
+    { label: t("cancel"), kind: "secondary", result: null },
+    { label: a.button || a.label, kind: a.danger ? "danger" : "", value: async () => {
+      try {
+        const r = await collect.action(group, name, a.id, Object.fromEntries(inputs.map((x) => [x.f.id, x.get()])));
+        toast(r.message || t("col_started"));
+        done(r);
+        return true;
+      }
+      catch (e) { toast(e.message); }
+    } }] });
+}
+
+// The pictures a button on a page may name; another name: three dots.
+const ACTION_ICONS = ["pin", "delete", "copy", "download", "share", "lock", "refresh"];
+
+/** At once when there is nothing to ask nor to warn of. */
+async function runNow(group, name, a, done) {
+  if (a.danger || a.hint || a.fields?.length) return ask(group, name, a, done);
+  try { const r = await collect.action(group, name, a.id, {}); toast(r.message || t("col_started")); done(r); } catch (e) { toast(e.message); }
 }
 
 async function addFiles(group, name, create) {
@@ -164,28 +188,7 @@ async function one(holder, group, name, go) {
       { label: t("save"), value: async () => { try { await collect.caption(group, name, f.id, text.value); refresh(); return true; } catch (e) { toast(e.message); } } }] });
   }
 
-  /** One of the server's own buttons: its fields, then it runs. */
-  async function run(a) {
-    const inputs = (a.fields || []).map((f) => {
-      const value = f.value ?? "";
-      const el = f.type === "choice" ? h("select", { class: "field" }, (f.options || []).map((x) => h("option", { value: x.id, text: x.label, selected: x.id === value })))
-        : f.type === "bool" ? h("input", { type: "checkbox", checked: !!value }) : h("input", { class: "field", type: f.type === "number" ? "number" : "text", placeholder: f.hint || "" });
-      if (f.type !== "choice" && f.type !== "bool") el.value = value;
-      return { f, el, get: () => f.type === "bool" ? el.checked : f.type === "number" ? Number(el.value) : el.value };
-    });
-    await dialog({ title: a.label, body: h("div", { class: "col-form" }, a.hint ? h("p", { class: "muted", text: a.hint }) : null,
-      inputs.map(({ f, el }) => h("label", { class: f.type === "bool" ? "row" : "" }, h("span", { text: f.label }), el))), buttons: [
-      { label: t("cancel"), kind: "secondary", result: null },
-      { label: a.button || a.label, kind: a.danger ? "danger" : "", value: async () => {
-        try {
-          const r = await collect.action(group, name, a.id, Object.fromEntries(inputs.map((x) => [x.f.id, x.get()])));
-          toast(r.message || t("col_started"));
-          if (typeof r.name === "string" && r.name !== name) go(r.name); else refresh();          // renamed, copied; "": no more
-          return true;
-        }
-        catch (e) { toast(e.message); }
-      } }] });
-  }
+  const run = (a) => ask(group, name, a, (r) => { if (typeof r.name === "string" && r.name !== name) go(r.name); else refresh(); });          // renamed, copied; "": no more
 
   const drawJobs = (list) => clear(jobs).append(...list.map((j) => h("div", { class: `card col-job ${j.state}` },
     h("div", { class: "row" }, h("span", { class: "item-text" }, h("span", { class: "item-title", text: j.label }),
