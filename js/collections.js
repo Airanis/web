@@ -78,11 +78,24 @@ async function catalogue(holder, group, label, open, go) {
     const l = await collect.names(group), all = l.items || [];
     if (l.ready === false) { clear(holder).append(...closed(label, l, () => catalogue(holder, group, label, open, go))); return; }
     name ||= l.open || all[0]?.name || "";
-    const d = name ? await collect.show(group, name) : {}, items = d.items || [];
+    const d = name ? await collect.show(group, name) : {}, items = d.items || [], jobs = h("div");
+    const busy = (x) => (x.jobs || []).some((j) => j.state === "running"), ids = (x) => JSON.stringify(x.items || []);
+    const drawJobs = (list) => clear(jobs).append(...works(group, name, list || [], () => grid().catch((e) => toast(e.message))));
+    // While its server works: how far it is, then what it holds now.
+    const follow = () => setTimeout(async () => {
+      if (!holder.contains(jobs) || !document.contains(holder)) return;
+      let now;
+      try { now = await collect.show(group, name); } catch { follow(); return; }
+      if (!holder.contains(jobs)) return;
+      if (!busy(now) || ids(now) !== ids(d)) { grid().catch((e) => toast(e.message)); return; }
+      drawJobs(now.jobs); follow();
+    }, EVERY);
     redraw = () => clear(holder).append(title(label, items.length ? eye() : null, viewButton(() => redraw())),
-      h("div", { class: "chips col-actions" }, all.map((c) => h("button", { class: `chip ${c.name === name ? "on" : ""}`, "aria-pressed": String(c.name === name), text: `${c.name} · ${c.count}`, onclick: () => go(c.name) }))),
+      h("div", { class: "chips col-actions" }, all.map((c) => h("button", { class: `chip ${c.name === name ? "on" : ""}`, "aria-pressed": String(c.name === name), text: `${c.name} · ${c.count}`, onclick: () => go(c.name) }))), jobs,
       items.length ? fileView(files(items), { onopen: (f) => go(name, f.id) }) : h("p", { class: "muted", text: d.message || t("col_empty") }));
     redraw();
+    drawJobs(d.jobs);
+    if (busy(d)) follow();
   }
   try { await (id ? page() : grid()); }
   catch (e) { clear(holder).append(title(label, id ? iconButton("back", t("back"), () => go(name)) : null), failed(e)); }
@@ -110,6 +123,13 @@ async function ask(group, name, a, done) {
       catch (e) { toast(e.message); }
     } }] });
 }
+
+/** The work in progress, or just over; [again]() once one is stopped. */
+const works = (group, name, list, again) => list.map((j) => h("div", { class: `card col-job ${j.state}` },
+  h("div", { class: "row" }, h("span", { class: "item-text" }, h("span", { class: "item-title", text: j.label }),
+    h("span", { class: "item-sub", text: [j.state === "running" ? "" : t(`col_${j.state}`), j.detail].filter(Boolean).join(" · ") })),
+  j.stop ? iconButton("stop", t("col_stop"), async () => { try { toast((await collect.stop(group, name, j.id)).message || ""); again(); } catch (e) { toast(e.message); } }) : null),
+  j.state === "running" && typeof j.progress === "number" ? h("div", { class: "bar", role: "progressbar", "aria-valuenow": j.progress }, h("i", { style: { width: `${Math.min(100, Math.max(0, j.progress))}%` } })) : null));
 
 // The pictures a button on a page may name; another name: three dots.
 const ACTION_ICONS = ["pin", "delete", "copy", "download", "share", "lock", "refresh"];
@@ -190,11 +210,7 @@ async function one(holder, group, name, go) {
 
   const run = (a) => ask(group, name, a, (r) => { if (typeof r.name === "string" && r.name !== name) go(r.name); else refresh(); });          // renamed, copied; "": no more
 
-  const drawJobs = (list) => clear(jobs).append(...list.map((j) => h("div", { class: `card col-job ${j.state}` },
-    h("div", { class: "row" }, h("span", { class: "item-text" }, h("span", { class: "item-title", text: j.label }),
-      h("span", { class: "item-sub", text: [j.state === "running" ? "" : t(`col_${j.state}`), j.detail].filter(Boolean).join(" · ") })),
-    j.stop ? iconButton("stop", t("col_stop"), async () => { try { toast((await collect.stop(group, name, j.id)).message || ""); refresh(); } catch (e) { toast(e.message); } }) : null),
-    j.state === "running" && typeof j.progress === "number" ? h("div", { class: "bar", role: "progressbar", "aria-valuenow": j.progress }, h("i", { style: { width: `${Math.min(100, Math.max(0, j.progress))}%` } })) : null)));
+  const drawJobs = (list) => clear(jobs).append(...works(group, name, list, refresh));
 
   /** Reads it again; [quiet]: only the work in progress, the pictures once it is over. */
   async function refresh(quiet = false) {

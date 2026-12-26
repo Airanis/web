@@ -5,6 +5,7 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
 ## Not released yet
 
 - Library: a button at the end of the tabs asks the server again for what the open tab shows.
+- Library: what a catalogue's server is adding is followed in its tab, until it is there.
 - German, Spanish and Italian, beside English and French, in the app and the computer app. Settings: choose the language.
 - During a voice conversation, show the assistant the camera or the screen: only the last few pictures go, with your words, to a
   model of your server or your own Ollama, never to a third party; a bar says so all along and stops it at once; nothing is kept.

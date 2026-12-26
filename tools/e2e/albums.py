@@ -92,10 +92,13 @@ def scenario(browser, errors):
 
 
 def fixed(g, shot, paint):
-    read, did, sea = [], [], paint("#38c")
+    read, did, left, sea = [], [], [0], paint("#38c")
     def answer(r):
         u = urllib.parse.urlparse(r.request.url); q = dict(urllib.parse.parse_qsl(u.query)); what = u.path.rsplit("/", 1)[1]
         if what == "models": return r.fulfill(json={"open": "Second", "items": [{"name": "First", "count": 0}, {"name": "Second", "count": 2}]})
+        if what == "show" and left[0] and q["name"] == "Second":
+            left[0] = max(1, left[0] - 1); on = left[0] > 1
+            return r.fulfill(json={"items": [{"id": "lamp", "caption": "Old Lamp"}] + ([] if on else [{"id": "sea", "caption": "Sea Style"}]), "jobs": [{"id": "a", "label": "Adding Sea", "state": "running" if on else "done", "detail": "10 of 40 MB" if on else "Added", "progress": 25}]})
         if what == "show": return r.fulfill(json={"items": [{"id": "lamp", "caption": "Old Lamp"}, {"id": "sea", "caption": "Sea Style"}]} if q["name"] == "Second" else {"items": [], "message": "None of these yet"})
         if what == "about": return r.fulfill(json={"title": "Old Lamp", "text": "**Words**: lamp <b id=raw>x</b>", "link": "https://example.org/1", "link_label": "Its site", "items": [{"id": f"lamp:{i}", "caption": str(i + 1)} for i in range(3)],
             "items_label": "Made with it", "actions": [{"id": "keep:lamp", "label": "Keep", "icon": "pin"}, {"id": "drop:lamp", "label": "Throw away", "button": "Yes", "hint": "Gone for good.", "icon": "delete", "danger": True}]})
@@ -119,7 +122,10 @@ def fixed(g, shot, paint):
     g.get_by_role("button", name="Throw away").tap(); expect(g.locator(".dialog")).to_contain_text("Gone for good."); shot("13-danger"); assert did == ["keep:lamp"], did
     g.get_by_role("button", name="Yes").tap(); expect(cells).to_have_count(2); assert did == ["keep:lamp", "drop:lamp"], did; expect(cells.locator("img")).to_have_count(2)
     g.goto(site + "/#/library/documents"); expect(cells).to_have_count(0); g.go_back(); expect(cells).to_have_count(2); g.wait_for_timeout(200); expect(cells.locator("img")).to_have_count(0)     # hidden again once left
-    g.reload(); expect(g.locator(".chip.on", has_text="Second")).to_be_visible()
+    # What the server is adding: how far it is, then there without asking.
+    left[0] = 4; g.reload(); expect(g.locator(".col-job")).to_contain_text("10 of 40 MB"); expect(cells).to_have_count(1); shot("14-adding")
+    expect(cells).to_have_count(2, timeout=20000); expect(g.locator(".col-job.done")).to_contain_text("Added")
+    left[0] = 0; g.reload(); expect(g.locator(".chip.on", has_text="Second")).to_be_visible(); expect(g.locator(".col-job")).to_have_count(0)
 
 
 def steps(g, c, shot, albums):
