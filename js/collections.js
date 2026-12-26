@@ -1,25 +1,31 @@
 // The screen of the collections of pictures (a tab of the library, collect.js): their names, then one of them: its
-// pictures with their captions, the server's own buttons, and its work in progress.
+// pictures with their captions, the server's own buttons, and its work in progress. Those the server fills itself (fixed)
+// open on one of them at once, the others a touch away; a touch on a picture there opens its page.
 
 import { h, icon, iconButton, clear, dialog, toast } from "./ui.js";
 import { t } from "./config.js";
 import { fileView, viewButton, selectButton, each } from "./gallery.js";
 import { pick, saveBlob } from "./files.js";
+import { markdown } from "./md.js";
 import * as collect from "./collect.js";
 
 const EVERY = 4000;                        // ms between two looks at the work in progress
 const title = (text, ...actions) => h("div", { class: "section-title" }, h("h2", { text }), actions);
 const failed = (e) => h("div", { class: "card muted", text: `${t("unavailable")} (${e.message})` });
 
-/** [open]: the collection to show, "" for their names. [go](name): changes the address. */
-export async function collections(holder, group, label, open, go) {
+/** Closed, and what opens it; [again]() once it is. */
+const closed = (label, l, again) => [title(label), h("div", { class: "card" }, h("p", { text: l.message || t("unavailable") }),
+  collect.unlockable(l) ? h("button", { class: "btn", text: t("vault_open"), onclick: async () => { if (await collect.unlock(l)) again(); } }) : null, h("button", { class: "btn secondary", text: t("col_again"), onclick: again }))];
+
+/** [open]: the collection to show, "" for their names. [go](name, id): changes the address. */
+export async function collections(holder, group, label, open, go, fixed = false) {
+  if (fixed) return catalogue(holder, group, label, open, go);
   if (open) return one(holder, group, open, go);
   clear(holder).append(h("span", { class: "spinner" }));
   const draw = async () => {
     let l;
     try { l = await collect.names(group); } catch (e) { clear(holder).append(title(label), failed(e)); return; }
-    if (l.ready === false) { clear(holder).append(title(label), h("div", { class: "card" }, h("p", { text: l.message || t("unavailable") }),
-      collect.unlockable(l) ? h("button", { class: "btn", text: t("vault_open"), onclick: async () => { if (await collect.unlock(l)) draw(); } }) : null, h("button", { class: "btn secondary", text: t("col_again"), onclick: draw }))); return; }
+    if (l.ready === false) { clear(holder).append(...closed(label, l, draw)); return; }
     const items = l.items || [];
     clear(holder).append(title(label, iconButton("plus", t("col_new"), create)), h("p", { class: "intro", text: t("col_hint") }),
       items.length ? h("div", { class: "card list" }, items.map((c) => h("button", { class: "item", onclick: () => go(c.name) }, icon("folder"),
@@ -33,6 +39,51 @@ export async function collections(holder, group, label, open, go) {
     if (kept) go(kept);
   }
   await draw();
+}
+
+// Fixed ones ----------------------------------------------------------------------------------------------------------
+
+// The group whose pictures were asked for: they stay shown from one of its pages to the next, hidden again once it is left.
+let shownIn = "";
+const inside = () => shownIn && location.hash.startsWith(`#/library/in.${shownIn}`);
+window.addEventListener("hashchange", () => { if (!inside()) shownIn = ""; });
+
+/** [open]: "name" or "name/id", the one shown first when empty. */
+async function catalogue(holder, group, label, open, go) {
+  const cut = open.lastIndexOf("/"), id = cut < 0 ? "" : open.slice(cut + 1);
+  let name = cut < 0 ? open : open.slice(0, cut), redraw = () => {};
+  clear(holder).append(h("span", { class: "spinner" }));
+  const hide = () => {
+    if (!document.contains(holder)) document.removeEventListener("visibilitychange", hide);
+    else if (document.hidden && shownIn) { shownIn = ""; redraw(); }
+  };
+  document.addEventListener("visibilitychange", hide);
+  const eye = () => iconButton(shownIn ? "eyeoff" : "eye", t(shownIn ? "col_hide" : "col_show"), () => { shownIn = shownIn ? "" : group; redraw(); });
+  const files = (items) => items.map((i) => ({ key: `col:${group}:${name}:${i.id}`, id: i.id, name: i.id, type: "image/jpeg", label: i.caption || i.id, veiled: !shownIn,
+    load: () => collect.file(group, name, i.id), small: () => collect.file(group, name, i.id, true) }));
+
+  async function page() {
+    const d = await collect.about(group, name, id), pictures = d.items || [];
+    const link = /^https:\/\//.test(d.link || "") ? h("a", { class: "btn", href: d.link, target: "_blank", rel: "noopener noreferrer", text: d.link_label || d.link }) : null;
+    const said = h("div", { class: "card md" });
+    said.innerHTML = markdown(d.text);
+    redraw = () => clear(holder).append(title(d.title || id, iconButton("back", t("back"), () => go(name)), pictures.length ? eye() : null),
+      said, link && h("p", {}, link), pictures.length ? fileView(files(pictures)) : null);
+    redraw();
+  }
+
+  async function grid() {
+    const l = await collect.names(group), all = l.items || [];
+    if (l.ready === false) { clear(holder).append(...closed(label, l, () => catalogue(holder, group, label, open, go))); return; }
+    name ||= l.open || all[0]?.name || "";
+    const d = name ? await collect.show(group, name) : {}, items = d.items || [];
+    redraw = () => clear(holder).append(title(label, items.length ? eye() : null, viewButton(() => redraw())),
+      h("div", { class: "chips col-actions" }, all.map((c) => h("button", { class: `chip ${c.name === name ? "on" : ""}`, "aria-pressed": String(c.name === name), text: `${c.name} · ${c.count}`, onclick: () => go(c.name) }))),
+      items.length ? fileView(files(items), { onopen: (f) => go(name, f.id) }) : h("p", { class: "muted", text: d.message || t("col_empty") }));
+    redraw();
+  }
+  try { await (id ? page() : grid()); }
+  catch (e) { clear(holder).append(title(label, id ? iconButton("back", t("back"), () => go(name)) : null), failed(e)); }
 }
 
 async function addFiles(group, name, create) {

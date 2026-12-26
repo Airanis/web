@@ -91,6 +91,29 @@ def scenario(browser, errors):
     except Exception: shot("failed"); raise
 
 
+def fixed(g, shot, paint):
+    read, sea = [], paint("#38c")
+    def answer(r):
+        u = urllib.parse.urlparse(r.request.url); q = dict(urllib.parse.parse_qsl(u.query)); what = u.path.rsplit("/", 1)[1]
+        if what == "models": return r.fulfill(json={"open": "Second", "items": [{"name": "First", "count": 0}, {"name": "Second", "count": 2}]})
+        if what == "show": return r.fulfill(json={"items": [{"id": "lamp", "caption": "Old Lamp"}, {"id": "sea", "caption": "Sea Style"}]} if q["name"] == "Second" else {"items": [], "message": "None of these yet"})
+        if what == "about": return r.fulfill(json={"title": "Old Lamp", "text": "**Words**: lamp <b id=raw>x</b>", "link": "https://example.org/1", "link_label": "Its site", "items": [{"id": f"lamp:{i}", "caption": str(i + 1)} for i in range(3)]})
+        read.append(q["id"]); r.fulfill(body=sea, content_type="image/png")
+    both = lambda r: r.fulfill(json={"items": [{"group": "frame", "label": "Albums"}, {"group": "models", "label": "Models", "fixed": True}]})
+    g.route(re.compile(r"/api/harness/collections/models"), answer); g.route(re.compile(r"/api/harness/collections$"), both); g.reload()
+    cells, eye = g.locator(".cell"), g.locator('button[title="Show the pictures"]')
+    g.locator(".chip", has_text="Models").tap(); expect(cells).to_have_count(2); expect(cells.first).to_contain_text("Old Lamp"); expect(g.locator(".chip.on", has_text="Second")).to_be_visible(); shot("10-fixed")
+    g.wait_for_timeout(300); assert not read, read
+    g.locator(".chip", has_text="First").tap(); expect(g.locator("p.muted")).to_have_text("None of these yet"); g.locator(".chip", has_text="Second").tap(); expect(cells).to_have_count(2)
+    eye.tap(); expect(cells.locator("img")).to_have_count(2); shot("11-shown")
+    cells.first.locator(".cell-open").tap(); expect(g.locator(".card.md strong")).to_have_text("Words"); expect(g.locator("#raw")).to_have_count(0); expect(cells.locator("img")).to_have_count(3); shot("12-page")      # still shown on its page
+    expect(g.locator("a.btn")).to_have_attribute("href", "https://example.org/1")
+    cells.nth(1).locator(".cell-open").tap(); expect(g.locator(".image-full")).to_contain_text("2 / 3"); expect(g.locator('.image-tools button[title="Add to Albums"]')).to_have_count(1); g.keyboard.press("Escape")
+    g.go_back(); expect(cells).to_have_count(2); expect(cells.locator("img")).to_have_count(2)
+    g.goto(site + "/#/library/documents"); expect(cells).to_have_count(0); g.go_back(); expect(cells).to_have_count(2); g.wait_for_timeout(200); expect(cells.locator("img")).to_have_count(0)     # hidden again once left
+    g.reload(); expect(g.locator(".chip.on", has_text="Second")).to_be_visible()
+
+
 def steps(g, c, shot, albums):
     paint = lambda color: base64.b64decode(g.evaluate("""(color) => { const c = document.createElement('canvas'); c.width = 600; c.height = 400; const x = c.getContext('2d');
         x.fillStyle = color; x.fillRect(0, 0, 600, 400); return c.toDataURL('image/png').split(',')[1]; }""", color))
@@ -159,6 +182,10 @@ def steps(g, c, shot, albums):
     expect(g.locator("h2")).to_have_text("Park"); expect(cells).to_have_count(1)
     g.locator(".col-actions .chip.danger").tap(); shot("8-erase"); dialog.locator(".btn.danger", has_text="For good").tap()
     expect(g.locator(".card.list .item")).to_have_count(1); expect(g.locator(".card.list")).not_to_contain_text("Park")
+
+    # Those a server fills itself: the one it names at once, the other a touch away, hidden until the eye; a page for each.
+    fixed(g, shot, paint)
+    g.goto(site + "/#/library/in.frame"); expect(g.locator(".card.list .item")).to_have_count(1)
 
     # Closed: opened by a passphrase, which goes to the gateway's own path and never to the harness.
     given = []

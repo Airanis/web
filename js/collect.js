@@ -11,13 +11,16 @@ const at = (group, rest = "") => `${config.harnessPath}/collections/${enc(group)
 const post = (group, what, body) => api.json(at(group, `/${what}`), { method: "POST", body });
 
 let known = null;
-/** [{group, label}] of this server, for this person; [] when there is none (asked again when it did not answer). */
+/** [{group, label, fixed}] of this server, for this person; [] when there is none (asked again when it did not answer). */
 export function groups() {
   if (config.local) return Promise.resolve([]);
   known ||= api.json(`${config.harnessPath}/collections`).then((j) => j.items || [],
     (e) => { if (e.status !== 404 && e.status !== 403) known = null; return []; });
   return known;
 }
+
+/** Those a picture can be put in: not the ones their server fills itself. */
+const open = () => groups().then((all) => all.filter((g) => !g.fixed));
 
 /** "Add to Albums": the name the server gives its tab(s). */
 const addLabel = (all) => t("col_add_title", { label: all.map((g) => g.label).join(", ") });
@@ -26,6 +29,8 @@ export const names = (group) => api.json(at(group));
 export const show = (group, name) => api.json(at(group, `/show?name=${enc(name)}`));
 export const file = async (group, name, id, small = false) =>
   (await api.request(at(group, `/file?name=${enc(name)}&id=${enc(id)}${small ? "&small=1" : ""}`))).blob();
+/** The page of a picture of fixed ones: {title, text, link, link_label, items}. */
+export const about = (group, name, id) => api.json(at(group, `/about?name=${enc(name)}&id=${enc(id)}`));
 export const caption = (group, name, id, text) => post(group, "caption", { name, id, text });
 export const describe = async (group, name, id) => (await post(group, "describe", { name, id })).text || "";
 export const remove = (group, name, ids) => post(group, "remove", { name, ids });
@@ -74,7 +79,7 @@ export async function put(group, name, create, files) {
 export async function addTo(files) {
   files = files.filter(isPicture);
   if (!files.length) { toast(t("col_pictures_only")); return false; }
-  const all = await groups(), body = h("div", {}, h("span", { class: "spinner" }));
+  const all = await open(), body = h("div", {}, h("span", { class: "spinner" }));
   let d;
   const look = () => Promise.all(all.map((g) => names(g.group).catch((e) => ({ ready: false, message: `${t("unavailable")} (${e.message})` }))));
   const draw = () => look().then((found) => body.replaceChildren(...all.flatMap((g, i) => {
@@ -105,13 +110,13 @@ export function addButton(page) {
     c.getContext("2d").drawImage(img, 0, 0);
     return new Promise((done, failed) => c.toBlob((b) => b ? done(b) : failed(new Error(t("unavailable"))), "image/png"));
   });
-  groups().then((all) => { if (all.length) place.append(iconButton("library", addLabel(all), () => addTo([{ name: page.name || "picture", type: page.load ? page.type : "image/png", load }]))); });
+  open().then((all) => { if (all.length) place.append(iconButton("library", addLabel(all), () => addTo([{ name: page.name || "picture", type: page.load ? page.type : "image/png", load }]))); });
   return place;
 }
 
 /** The same for several files chosen (gallery.js, bulk): not offered until the server is known to keep collections. */
 export function bulkAdd() {
   let all = [];
-  groups().then((found) => { all = found; });
+  open().then((found) => { all = found; });
   return { icon: "library", get label() { return addLabel(all); }, hidden: () => !all.length, run: (files) => addTo(files) };
 }

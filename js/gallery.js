@@ -140,8 +140,9 @@ export const selectButton = (view) => iconButton("check", t("select"), () => vie
  * [{icon, label, danger, hidden(), run(files) -> false to keep them chosen}]; a long press (Ctrl or Shift and a click) or
  * .select() starts choosing. [onhold](file): a long press, or a right click, asks this instead. A file's [label] shows in
  * place of its name; [veiled]: its picture is neither shown nor read before a touch, which then opens this one alone.
+ * [onopen](file): a touch asks this instead of opening the file.
  */
-export function fileView(files, { picked = null, onpick = null, bulk = null, onhold = null } = {}) {
+export function fileView(files, { picked = null, onpick = null, bulk = null, onhold = null, onopen = null } = {}) {
   const root = h("div"), body = h("div"), bar = h("div", { class: "bulk-bar", role: "toolbar", hidden: true });
   root.append(bar, body);
   let shown = PAGE, chosen = null, last = -1, held = 0, justHeld = false, working = false;
@@ -180,7 +181,7 @@ export function fileView(files, { picked = null, onpick = null, bulk = null, onh
       if (justHeld) { justHeld = false; return; }          // the click that ends a long press
       if (working) return;
       if (!choosing()) {
-        if (bulk && (e.ctrlKey || e.metaKey || e.shiftKey)) begin(f); else show(f, files);
+        if (bulk && (e.ctrlKey || e.metaKey || e.shiftKey)) begin(f); else if (onopen) onopen(f); else show(f, files);
         return;
       }
       const map = choosing(), i = files.indexOf(f);

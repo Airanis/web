@@ -156,7 +156,7 @@ export function library(body, nav, tab = "documents") {
     const [group, ...rest] = tab.slice(3).split("/");
     known.then((all) => {
       const g = all.find((x) => x.group === group);
-      if (g) collections(holder, group, g.label, rest.join("/"), (name) => nav.go(`#/library/in.${group}${name ? `/${encodeURIComponent(name)}` : ""}`));
+      if (g) collections(holder, group, g.label, rest.join("/"), (name, id) => nav.go(`#/library/in.${group}${name ? `/${encodeURIComponent(name)}${id ? `/${encodeURIComponent(id)}` : ""}` : ""}`), g.fixed);
       else holder.append(empty(t("unavailable")));
     });
     return;

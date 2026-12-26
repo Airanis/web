@@ -24,6 +24,8 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
   own buttons and work in progress show there.
 - The pictures of a collection stay hidden until the eye is touched; a touch on one opens that one alone.
 - Closed collections open from their screen, with the passphrase their server asks for.
+- Collections a server fills itself (a catalogue) open on the first one, the others a touch away; a touch on a picture opens its
+  page: text, link, other pictures.
 - A picture, video or document opened from a conversation: swipe, or the arrow keys, for those before and after it. The
   same in the library, the creations and the vault.
 - Library, creations and vault: choose several files (long press, Ctrl or Shift and a click, or the button) to attach them to

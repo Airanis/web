@@ -463,3 +463,5 @@ h1:focus, h1:focus-visible { outline: none; }
 @media (prefers-contrast: more) and (prefers-color-scheme: light) { :root { --line: #6b6b73; --muted: #3f3f46; } }
 @media (forced-colors: active) { .icon-btn svg, .nav-item svg, .chip > svg { fill: ButtonText; } .chip.on, .nav-item.active { outline: 2px solid Highlight; } }
 @media (prefers-reduced-motion: reduce) { .drawer { transition: none; } }
+
+a.btn { display: inline-block; text-decoration: none; }
