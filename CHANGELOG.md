@@ -5,6 +5,8 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
 ## Not released yet
 
 - Settings, Backup: one encrypted file of your whole account on the server, and back (server to come).
+- Settings, This server: its state (services, disk, last backup, HTTPS certificates, new versions) and what to do when
+  something is wrong (server to come).
 - A picture, video or document opened from a conversation: swipe, or the arrow keys, for those before and after it. The
   same in the library, the creations and the vault.
 - Library, creations and vault: choose several files (long press, Ctrl or Shift and a click, or the button) to attach them to

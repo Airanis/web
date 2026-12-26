@@ -204,6 +204,9 @@ pre.raw { white-space: pre-wrap; word-break: break-word; font-size: 13px; margin
 .msg-author { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
 .msg.assistant { align-self: stretch; }
 .msg.assistant .widgets { margin-top: 10px; }
+.state { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #2f9e62; }
+.state.warn { background: #d98a00; border-radius: 2px; }
+.state.bad { background: var(--danger); border-radius: 2px; transform: rotate(45deg); }
 .msg.failed, .wrong { color: var(--danger); }
 .msg .tools { margin-top: 8px; font-size: 13px; color: var(--muted); }
 .msg .tools summary { cursor: pointer; }

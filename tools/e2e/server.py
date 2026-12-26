@@ -59,6 +59,9 @@ class Server:
             if r.method == "PUT": self.limits |= {"changed": True, "rules": [{**blank, **x, "name": x.get("name") or f"app-{i}"} for i, x in enumerate(body["rules"])]}
             if r.method == "DELETE": self.limits |= {"changed": False, "rules": []}
             return route.fulfill(json=self.limits)
+        if path == "state":
+            return route.fulfill(json={"at": 1, "checks": [{"id": "backup", "state": "warn", "title": "Backup of the server", "text": "None known."},
+                                                           {"id": "store", "state": "ok", "title": "store", "text": "Running, version 0.4.0."}]})
         return route.fulfill(json={"items": self.tools})
 
 
@@ -66,7 +69,7 @@ def signed_in(browser, errors, groups, server):
     c = browser.new_context(service_workers="block", viewport={"width": 1100, "height": 900})
     token = f"{b64({'alg': 'none'})}.{b64({'sub': 'noemie', 'groups': groups, 'preferred_username': 'noemie', 'name': 'Noémie', 'exp': int(time.time()) + 9000})}.x"
     c.add_cookies([{"name": "stand-session", "value": token, "url": site}])
-    c.route("**/admin/models**", server); c.route("**/admin/models/pull", server); c.route("**/admin/tools**", server); c.route("**/admin/tools/*", server); c.route("**/admin/limits", server)
+    c.route("**/admin/models**", server); c.route("**/admin/models/pull", server); c.route("**/admin/tools**", server); c.route("**/admin/tools/*", server); c.route("**/admin/limits", server); c.route("**/admin/state", server)
     g = c.new_page(); g.set_default_timeout(8000)
     g.on("pageerror", lambda e: errors.append(str(e)))
     g.on("console", lambda m: errors.append(m.text) if m.type == "error" and "400" not in m.text else None)
@@ -77,6 +80,11 @@ def scenario(browser, errors):
     s = Server()
     g = signed_in(browser, errors, ["admins"], s)
     g.goto(site + "/#/settings/server")
+    # Its state: what needs a look, the rest folded
+    expect(g.get_by_text("None known.")).to_be_visible(); expect(g.get_by_role("img", name="To look at")).to_be_visible()
+    expect(g.get_by_text("Running, version 0.4.0.")).to_be_hidden()
+    g.get_by_text("The rest is fine (1)").click(); expect(g.get_by_text("Running, version 0.4.0.")).to_be_visible()
+    g.screenshot(path=out / "server-state.png")
     # Models
     default = g.get_by_label("Model that answers", exact=True)
     expect(default).to_have_value("qwen3:8b"); expect(g.locator("body")).not_to_contain_text("cannot use tools")
@@ -87,7 +95,7 @@ def scenario(browser, errors):
     expect(g.locator(".chip.attachment")).to_have_count(1)
     g.get_by_label("Length of a conversation").select_option("32768")
     expect(g.get_by_label("Length of a conversation")).to_have_value("32768")
-    g.locator(".card").first.get_by_role("button", name="Back to the server's file").click()
+    g.locator(".card:not(.list)").first.get_by_role("button", name="Back to the server's file").click()
     expect(default).to_have_value("qwen3:8b")
     g.get_by_label("Download a model").fill("nothing"); g.get_by_role("button", name="Download", exact=True).click()
     expect(g.locator("body")).to_contain_text("not the name of a model")

@@ -15,7 +15,7 @@ const select = (options, now, onchange) => h("select", { class: "field", onchang
 
 export function serverSettings(holder) {
   holder.append(h("p", { class: "intro", text: t("server_hint") }));
-  for (const part of [models, tools, limits]) { const box = h("div"); holder.append(box); part(box); }
+  for (const part of [state, models, tools, limits]) { const box = h("div"); holder.append(box); part(box); }
 }
 
 /** Draws with what the server answers; a call that changes something draws again, or says why not. */
@@ -28,6 +28,19 @@ function live(box, read, draw) {
   };
   read().then(show).catch((e) => { if (![403, 404].includes(e.status)) box.append(caption(e.message)); });
   return { show, act };
+}
+
+// Its state -----------------------------------------------------------------------------------------------------------------
+
+function state(box) {
+  live(box, () => api.adminState(), ({ checks }, act) => {
+    const line = (c) => h("div", { class: "item" }, h("span", { class: `state ${c.state}`, role: "img", "aria-label": t(`state_${c.state}`) }),
+      h("span", { class: "item-text" }, h("span", { class: "item-title", text: c.title }), h("span", { class: "item-sub", text: c.text })));
+    const wrong = checks.filter((c) => c.state !== "ok"), well = checks.filter((c) => c.state === "ok");
+    return [section(t("server_state")), h("div", { class: "card list" }, wrong.map(line),
+      h("details", {}, h("summary", { text: t(wrong.length ? "state_rest" : "state_all", { count: well.length }) }), well.map(line)),
+      h("button", { class: "item", onclick: () => act(async () => {}, "") }, h("span", { class: "item-text" }, h("span", { class: "item-title", text: t("refresh") }))))];
+  });
 }
 
 // Models --------------------------------------------------------------------------------------------------------------------

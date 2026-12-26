@@ -247,6 +247,8 @@ export async function models() { return config.local ? localHarness.models() : j
 export async function adminModels(method = "GET", body) { return json(`${config.harnessPath}/admin/models`, { method, body }); }
 export async function adminPull(method, name) { return json(`${config.harnessPath}/admin/models/pull`, { method, body: name ? { name } : undefined }); }
 export async function adminTools(method = "GET", group = "", body) { return json(`${config.harnessPath}/admin/tools${group ? `/${enc(group)}` : ""}`, { method, body }); }
+/** Is the server well: {checks: [{id, state, title, text}]} (gateway). */
+export async function adminState() { return json("/admin/state"); }
 export async function adminLimits(method = "GET", rules) { return json("/admin/limits", { method, body: rules && { rules } }); }
 
 /** Whose access is cut, and cutting it or giving it back (administrators; the gateway's): {editable, cut: [{id, at, by}], background}. */
