@@ -78,6 +78,8 @@ a { color: var(--link); }
 .icon-btn:hover { background: var(--surface2); }
 .icon-btn svg { width: 22px; height: 22px; fill: currentColor; }
 .icon-btn.small { width: 32px; height: 32px; }
+.icon-btn.filled { width: 44px; height: 44px; background: var(--surface2); }
+.row.actions { flex-wrap: wrap; margin-bottom: 8px; }
 .icon-btn.small svg { width: 18px; height: 18px; }
 .scroll { flex: 1; overflow-y: auto; }
 .page { max-width: 820px; margin: 0 auto; padding: 16px 16px 48px; }

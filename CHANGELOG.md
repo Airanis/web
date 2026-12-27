@@ -4,6 +4,7 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
 
 ## Not released yet
 
+- Mini-apps: actions can be round buttons with their own icon (`iconPath`, `row`), under a block's search field (`under`).
 - Mini-apps: a button that asks for a file can take several at once (`"several": true`).
 - Message: `#` and the word of a tool server (its collections), then two letters, list its things to name in the message.
 - Library: a button at the end of the tabs asks the server again for what the open tab shows.
