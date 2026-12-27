@@ -114,7 +114,13 @@ export async function assistants(body, nav) {
       const groups = Object.entries(got).filter(([id]) => id !== "memory").map(([id, g]) => ({ id, label: g.label || id })).sort((x, y) => x.label.localeCompare(y.label));
       if (groups.length) toolBox.append(h("details", {}, h("summary", { text: t("tools") }), groups.map((g) =>
       h("label", { class: "check" }, h("input", { type: "checkbox", checked: tools.has(g.id), onchange: (e) => (e.target.checked ? tools.add(g.id) : tools.delete(g.id)) }), h("span", { text: g.label }))))); }).catch(() => {});
-    const done = await dialog({ title: x ? x.name : t("new_assistant"), body: h("div", {}, field(t("name"), name), field(t("assistant_description"), description),
+    const gallery = h("div", { class: "chips" });
+    if (!x && !from && !config.local) api.assistantPresets().then((presets) => presets.forEach((preset) => gallery.append(h("button", { class: "chip", text: preset.label, onclick: () => {
+      if (instructions.value.trim() && instructions.value.trim() !== preset.prompt && !confirm(t("assistant_preset_replace", { name: preset.label }))) return;
+      instructions.value = preset.prompt;
+      if (!name.value.trim()) name.value = preset.label;
+    } })))).catch(() => {});
+    const done = await dialog({ title: x ? x.name : t("new_assistant"), body: h("div", {}, !x && !from ? h("p", { class: "caption", text: t("assistant_gallery_hint") }) : null, gallery, field(t("name"), name), field(t("assistant_description"), description),
       field(t("instructions"), instructions), field(t("assistant_starters"), starters),
       h("label", { class: "check" }, apart, h("span", { text: t("assistant_apart") })), h("p", { class: "caption", text: t("assistant_apart_hint") }), toolBox), buttons: [{ label: t("cancel"), kind: "secondary", result: null },
       { label: t("save"), value: () => {

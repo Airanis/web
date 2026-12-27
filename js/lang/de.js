@@ -124,6 +124,7 @@ export const texts = {
   seal_joined: "Über die Person, von ihr selbst gesagt:", seal_undo: "Entsiegeln",
   seal_undo_confirm: "Es geht unverschlüsselt an seinen Platz auf dem Server zurück, und der Assistent kann es wieder benutzen.", seal_undone: "Entsiegelt.",
   assistants: "Assistenten", assistants_hint: "Fertige Anweisungen und Werkzeuge für eine Art von Hilfe, um damit einen Chat zu beginnen und sie zu teilen.",
+  assistant_gallery_hint: "Wähle eine fertige Vorlage, lies dann ihre Anweisungen und passe sie vor dem Speichern an.", assistant_preset_replace: "Die jetzigen Anweisungen durch „{name}“ ersetzen?",
   new_assistant: "Neuer Assistent", assistant_description: "In wenigen Worten", assistant_instructions_hint: "Wer er ist, was er tut, wie er antwortet",
   assistant_needs: "Er braucht einen Namen und Anweisungen.", assistant_open_file: "Datei öffnen", assistant_to_file: "Als Datei speichern",
   assistant_copy: "Eigene Kopie erstellen", assistant_not_one: "Diese Datei ist kein Airanis-Assistent.",

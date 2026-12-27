@@ -75,6 +75,11 @@ export async function layout(app, label, prompt, tools, settings, regenerate = f
   return json(`${config.harnessPath}/miniapps/layout`, { method: "POST", body: { app, label, prompt, tools, settings, regenerate } });
 }
 
+/** Ready-made instructions from the harness. A preset is copied into an assistant and remains editable. */
+export async function assistantPresets() {
+  return (await json(`${config.harnessPath}/assistant/presets`)).presets || [];
+}
+
 /**
  * Sends the conversation and calls onEvent for each event of the NDJSON stream (see the harness's loop.py):
  * {text} {status, detail} {tool_call} {widget} {creation} {done, tools_used} {error}. When the stream ends without

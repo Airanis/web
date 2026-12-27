@@ -117,6 +117,7 @@ export const texts = {
   seal_joined: "Sulla persona, detto da lei stessa:", seal_undo: "Togli il sigillo",
   seal_undo_confirm: "Torna in chiaro sul server, dov'era, e l'assistente può usarlo di nuovo.", seal_undone: "Sigillo tolto.", assistants: "Assistenti",
   assistants_hint: "Istruzioni e strumenti pronti per un tipo di aiuto, con cui iniziare una chat, e da condividere.", new_assistant: "Nuovo assistente",
+  assistant_gallery_hint: "Scegli un modello pronto, poi leggi e adatta le sue istruzioni prima di salvarlo.", assistant_preset_replace: "Sostituire le istruzioni attuali con «{name}»?",
   assistant_description: "In poche parole", assistant_instructions_hint: "Chi è, cosa fa, come risponde", assistant_needs: "Servono un nome e delle istruzioni.",
   assistant_open_file: "Apri un file", assistant_to_file: "Salva come file", assistant_copy: "Fanne una mia copia",
   assistant_not_one: "Questo file non è un assistente di Airanis.", assistant_delete: "Eliminare {name}? Le chat iniziate con lui continuano.",
