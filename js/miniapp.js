@@ -11,6 +11,8 @@ import * as api from "./api.js";
 import { localWidget } from "./local.js";
 import { widget } from "./widgets.js";
 
+const MAX_FILES = 5;      // of one action, as many as the harness takes
+
 const HOUR = 3600e3, DAY = 24 * HOUR;
 
 /** A tab, block or action with "profiles" shows only to them (admin includes user); the harness still decides. */
@@ -405,7 +407,7 @@ export function render(root, { id, title, cfg, parentChat = null, appId = "" }, 
     const fields = (a.fields || []).filter((f) => f.param);
     const inputs = fields.map((f) => ({ f, ...fieldInput(f) }));
     const types = String(a.file || "").split(",").map((x) => x.trim()).filter(Boolean);
-    const file = a.file !== undefined ? h("input", { class: "field", type: "file", accept: types.join(",") || undefined }) : null;
+    const file = a.file !== undefined ? h("input", { class: "field", type: "file", accept: types.join(",") || undefined, multiple: a.several ? true : undefined }) : null;
     let args = { ...(a.args || {}) };
     if (inputs.length || file) {
       const body = h("div", {}, inputs.map(({ f, el }) => h("div", { class: "form-field" }, h("label", { text: f.label || f.param }), el)),
@@ -428,8 +430,9 @@ export function render(root, { id, title, cfg, parentChat = null, appId = "" }, 
     }
     let files = null;
     if (file?.files?.length) {
-      const f = file.files[0];
-      files = [{ name: f.name, type: f.type || "", data: base64(await f.arrayBuffer()) }];
+      if (file.files.length > MAX_FILES) toast(t("too_many_files", { n: MAX_FILES }));
+      files = await Promise.all([...file.files].slice(0, a.several ? MAX_FILES : 1)
+        .map(async (f) => ({ name: f.name, type: f.type || "", data: base64(await f.arrayBuffer()) })));
     }
     const waiting = h("div", { class: "row" }, h("span", { class: "spinner" }), t("working"));
     const pending = a.quiet ? null : dialog({ title: a.label || "", body: waiting });      // quiet: a mark the page itself shows

@@ -4,6 +4,7 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
 
 ## Not released yet
 
+- Mini-apps: a button that asks for a file can take several at once (`"several": true`).
 - Message: `#` and the word of a tool server (its collections), then two letters, list its things to name in the message.
 - Library: a button at the end of the tabs asks the server again for what the open tab shows.
 - Library: what a catalogue's server is adding is followed in its tab, until it is there.

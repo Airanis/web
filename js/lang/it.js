@@ -145,7 +145,7 @@ export const texts = {
   failed: "Aggiornamento non riuscito (resta l'ultimo risultato).", discuss: "Parlane", unavailable: "Non disponibile", tools_used: "Strumenti usati ({n})",
   connection_lost: "Connessione persa.", session_expired: "La tua sessione è terminata: accedi di nuovo.", no_mini_apps: "Ancora nessuna mini-app per te.",
   unknown_mini_app: "Questa mini-app non è nel tuo catalogo.", local_block: "Questo blocco funziona solo nell'app Android.", choose_file: "Scegli un file",
-  file_needed: "Scegli prima un file.", sign_in_failed: "Accesso non riuscito: {error}", web_only_text: "Per ora solo testo nell'app web.", menu: "Menu",
+  file_needed: "Scegli prima un file.", too_many_files: "Al massimo {n} file: vengono inviati i primi {n}.", sign_in_failed: "Accesso non riuscito: {error}", web_only_text: "Per ora solo testo nell'app web.", menu: "Menu",
   add_files: "Aggiungi file", add_subtask: "Aggiungi un passaggio", added: "{name} aggiunto", adding: "Aggiungo {name}…", archived: "Archiviati ({n})",
   attach: "Allega un file", color: "Colore", conversation_gone: "Questa conversazione non è più qui.", date: "Data", delete_document: "Eliminare questo documento?",
   delete_event: "Eliminare questo evento?", delete_file: "Eliminare questo file?", delete_note: "Eliminare questa nota?",
