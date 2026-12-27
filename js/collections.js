@@ -48,6 +48,22 @@ let shownIn = "";
 const inside = () => shownIn && location.hash.startsWith(`#/library/in.${shownIn}`);
 window.addEventListener("hashchange", () => { if (!inside()) shownIn = ""; });
 
+// The sections unfolded: they stay so while the app is open.
+const unfolded = new Set();
+
+/** [items] under the titles their server gives them ([section]), each folded with how many it holds; [view](items) draws some. */
+function folded(items, key, view) {
+  const by = new Map();
+  for (const i of items) by.set(i.section || "", [...(by.get(i.section || "") || []), i]);
+  return [...by].map(([name, some]) => {
+    if (!name) return view(some);
+    const k = `${key}:${name}`, body = h("div"), fill = () => { if (!body.childElementCount) body.append(view(some)); };
+    if (unfolded.has(k)) fill();
+    return h("details", { class: "fold", open: unfolded.has(k), ontoggle: (e) => { if (e.target.open) { unfolded.add(k); fill(); } else unfolded.delete(k); } },
+      h("summary", { text: `${name} · ${some.length}` }), body);
+  });
+}
+
 /** [open]: "name" or "name/id", the one shown first when empty. */
 async function catalogue(holder, group, label, open, go) {
   const cut = open.lastIndexOf("/"), id = cut < 0 ? "" : open.slice(cut + 1);
@@ -92,7 +108,7 @@ async function catalogue(holder, group, label, open, go) {
     }, EVERY);
     redraw = () => clear(holder).append(title(label, items.length ? eye() : null, viewButton(() => redraw())),
       h("div", { class: "chips col-actions" }, all.map((c) => h("button", { class: `chip ${c.name === name ? "on" : ""}`, "aria-pressed": String(c.name === name), text: `${c.name} · ${c.count}`, onclick: () => go(c.name) }))), jobs,
-      items.length ? fileView(files(items), { onopen: (f) => go(name, f.id) }) : h("p", { class: "muted", text: d.message || t("col_empty") }));
+      ...items.length ? folded(items, `${group}:${name}`, (some) => fileView(files(some), { onopen: (f) => go(name, f.id) })) : [h("p", { class: "muted", text: d.message || t("col_empty") })]);
     redraw();
     drawJobs(d.jobs);
     if (busy(d)) follow();

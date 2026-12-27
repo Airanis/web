@@ -348,6 +348,9 @@ a.chip { text-decoration: none; }
 .col-names { max-height: 44vh; overflow-y: auto; }
 .col-add:empty { display: none; }
 .col-actions { margin-bottom: 12px; }
+.fold { border-bottom: 1px solid var(--line); }
+.fold > summary { cursor: pointer; padding: 14px 4px; font-weight: 600; }
+.fold > div { padding: 4px 0 16px; }
 .col-actions:empty { display: none; }
 .col-actions .chip.danger { color: var(--danger); }
 .col-job { margin-bottom: 12px; }

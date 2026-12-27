@@ -92,13 +92,14 @@ def scenario(browser, errors):
 
 
 def fixed(g, shot, paint):
-    read, did, left, sea = [], [], [0], paint("#38c")
+    read, did, left, titled, sea = [], [], [0], [False], paint("#38c")
     def answer(r):
         u = urllib.parse.urlparse(r.request.url); q = dict(urllib.parse.parse_qsl(u.query)); what = u.path.rsplit("/", 1)[1]
         if what == "models": return r.fulfill(json={"open": "Second", "items": [{"name": "First", "count": 0}, {"name": "Second", "count": 2}]})
         if what == "show" and left[0] and q["name"] == "Second":
             left[0] = max(1, left[0] - 1); on = left[0] > 1
             return r.fulfill(json={"items": [{"id": "lamp", "caption": "Old Lamp"}] + ([] if on else [{"id": "sea", "caption": "Sea Style"}]), "jobs": [{"id": "a", "label": "Adding Sea", "state": "running" if on else "done", "detail": "10 of 40 MB" if on else "Added", "progress": 25}]})
+        if what == "show" and titled[0]: return r.fulfill(json={"items": [{"id": "lamp", "caption": "Old Lamp", "section": "Light"}, {"id": "neon", "caption": "Neon", "section": "Light"}, {"id": "sea", "caption": "Sea Style", "section": "Sea"}]})
         if what == "show": return r.fulfill(json={"items": [{"id": "lamp", "caption": "Old Lamp"}, {"id": "sea", "caption": "Sea Style"}]} if q["name"] == "Second" else {"items": [], "message": "None of these yet"})
         if what == "about": return r.fulfill(json={"title": "Old Lamp", "text": "**Words**: lamp <b id=raw>x</b>", "link": "https://example.org/1", "link_label": "Its site", "items": [{"id": f"lamp:{i}", "caption": str(i + 1)} for i in range(3)],
             "items_label": "Made with it", "actions": [{"id": "keep:lamp", "label": "Keep", "icon": "pin"}, {"id": "drop:lamp", "label": "Throw away", "button": "Yes", "hint": "Gone for good.", "icon": "delete", "danger": True}]})
@@ -126,6 +127,11 @@ def fixed(g, shot, paint):
     left[0] = 4; g.reload(); expect(g.locator(".col-job")).to_contain_text("10 of 40 MB"); expect(cells).to_have_count(1); shot("14-adding")
     expect(cells).to_have_count(2, timeout=20000); expect(g.locator(".col-job.done")).to_contain_text("Added")
     left[0] = 0; g.reload(); expect(g.locator(".chip.on", has_text="Second")).to_be_visible(); expect(g.locator(".col-job")).to_have_count(0)
+    # Sorted by their server: under folded titles, which stay as they were left.
+    titled[0] = True; g.reload(); folds = g.locator("details.fold"); expect(folds).to_have_count(2); expect(folds.locator("summary")).to_have_text(["Light · 2", "Sea · 1"]); expect(cells).to_have_count(0); shot("15-folded")
+    folds.first.locator("summary").tap(); expect(cells).to_have_count(2); expect(cells.first).to_contain_text("Old Lamp"); shot("16-unfolded")
+    cells.first.locator(".cell-open").tap(); expect(g.locator(".card.md strong")).to_have_text("Words"); g.get_by_role("button", name="Back").first.tap(); expect(folds).to_have_count(2); expect(cells).to_have_count(2)
+    folds.first.locator("summary").tap(); g.get_by_role("button", name="Refresh").tap(); expect(folds).to_have_count(2); g.wait_for_timeout(300); expect(folds.first).not_to_have_attribute("open", re.compile(".*"))
 
 
 def steps(g, c, shot, albums):
