@@ -15,6 +15,7 @@ import * as sentView from "./sent.js";
 import { memoryOf } from "./assistants.js";
 import * as sharing from "./sharing.js";
 import * as commands from "./commands.js";
+import * as mentions from "./mentions.js";
 import { family, opens } from "./viewer.js";
 import * as live from "./live.js";
 import * as a11y from "./a11y.js";
@@ -182,6 +183,7 @@ export function render(root, conv, ctx) {
   /** "/" and the first letters: the commands; once one is written, what it expects and the file it will work on. */
   function suggestCommands() {
     const before = field.value.slice(0, field.selectionStart);
+    if (suggestThings(before)) return;
     const all = config.local || !/^\s*\//.test(field.value) ? [] : commands.list();
     if (!all) commands.load().then(() => { if (root.isConnected) suggestCommands(); });
     const found = commands.matching(before, all || []) || [];
@@ -195,6 +197,28 @@ export function render(root, conv, ctx) {
     commandEl.hidden = !c || !commandsEl.hidden;
     clear(commandEl);
     if (!commandEl.hidden) commandEl.append(...expected(c));
+  }
+  /** "#word:" and two letters: what a tool server lets a message name (mentions.js). True: something is offered. */
+  function suggestThings(before) {
+    const typed = config.local ? null : mentions.typed(before);
+    if (!typed) return false;
+    const all = mentions.list();
+    if (!all) { mentions.load().then(() => { if (root.isConnected) suggestCommands(); }); return false; }
+    const found = mentions.matching(typed.letters, all[typed.word] || []).slice(0, 30);
+    if (!found.length) return false;
+    chosen = 0;
+    clear(commandsEl);
+    commandsEl.hidden = false; commandEl.hidden = true;
+    found.forEach((x, i) => commandsEl.append(h("button", { class: "command", role: "option", id: `command-${i}`, tabindex: -1, onclick: () => {
+      const start = field.value.slice(0, typed.at), after = field.value.slice(before.length).trimStart();
+      const said = mentions.written(typed.word, x, start + after);
+      field.value = start + said + after;
+      field.focus();
+      field.setSelectionRange((start + said).length, (start + said).length);
+      suggestCommands(); fit();
+    } }, h("strong", { text: x.title || x.text }), h("span", { class: "muted", text: x.detail || "" }))));
+    mark();
+    return true;
   }
   function mark() {
     [...commandsEl.children].forEach((el, i) => { el.classList.toggle("on", i === chosen); el.setAttribute("aria-selected", i === chosen); });

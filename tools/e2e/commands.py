@@ -32,6 +32,10 @@ COMMANDS = [command("studio.edit_image", "Changes a picture", "instruction", ["i
             command("lists.clear", "Empties the list", confirm=True)]
 
 
+THINGS = [{"text": "sea_mist:0.8", "text_more": "sea_mist:0.6", "title": "Mist at sea", "detail": "Style · 0.8", "words": "fog"},
+          {"text": "misty_wood:0.7", "title": "Forest", "detail": "Style · 0.7"}, {"text": "lamp:1", "title": "Old lamp", "words": "l4mp"}]
+
+
 def scenario(browser, errors):
     c = browser.new_context(service_workers="block", viewport={"width": 1100, "height": 800})
     token = f"{b64({'alg': 'none'})}.{b64({'sub': 'noemie', 'groups': [], 'preferred_username': 'noemie', 'name': 'Noémie', 'exp': int(time.time()) + 9000})}.x"
@@ -46,6 +50,8 @@ def scenario(browser, errors):
             events.insert(0, {"creation": {"id": f"made-{len(asked)}", "title": f"Picture {len(asked)}", "filename": "p.png", "type": "image/png", "size": len(PNG), "attachment": "x"}})
         route.fulfill(content_type="application/x-ndjson", body="".join(json.dumps(e) + "\n" for e in [*events, {"done": True}]))
     c.route("**/api/harness/commands", lambda r: r.fulfill(json={"items": COMMANDS}))
+    c.route("**/api/harness/collections", lambda r: r.fulfill(json={"items": [{"group": "studio", "label": "Styles", "fixed": True, "mention": "style"}]}))
+    c.route("**/api/harness/collections/studio/mentions", lambda r: r.fulfill(json={"items": THINGS}))
     c.route("**/api/harness/chat", chat)
     c.route("**/attachments/x", lambda r: r.fulfill(body=PNG, content_type="image/png"))
     g = c.new_page(); g.set_default_timeout(8000)
@@ -86,6 +92,15 @@ def scenario(browser, errors):
     expect(field).to_have_value("/clear "); field.press("Enter"); g.get_by_role("button", name="Run").click(); shows("Done 5.")
     field.press_sequentially("/etc/hosts is what?"); field.press("Enter"); shows("Done 6.")
     assert "command" not in asked[-1]
+    # "#style:" and two letters: the things a server lets a message name; the second one gets its other text.
+    field.press_sequentially("A boat #style:s"); expect(menu).to_have_count(0)
+    field.press_sequentially("e"); expect(menu).to_have_count(1); expect(menu).to_contain_text("Mist at sea"); expect(menu).to_contain_text("Style · 0.8")
+    field.press("Enter"); expect(field).to_have_value("A boat #style:sea_mist:0.8 "); expect(menu).to_have_count(0)
+    field.press_sequentially("and #style:mis"); expect(menu).to_have_count(2); expect(menu.first).to_contain_text("Forest"); g.screenshot(path=str(out / "mentions.png"))
+    field.press("ArrowDown"); field.press("Tab"); expect(field).to_have_value("A boat #style:sea_mist:0.8 and #style:sea_mist:0.6 ")
+    field.press_sequentially("#other:se"); expect(menu).to_have_count(0); field.fill("")
+    field.press_sequentially("#style:l4"); expect(menu).to_contain_text("Old lamp"); field.press("Escape"); expect(menu).to_be_hidden(); field.fill("")
+    assert len(asked) == 6, "choosing sends nothing"
     # A text file reaches the tool whole.
     field.press_sequentially("/get-weather ")
     g.evaluate("""() => { const t = new DataTransfer(); t.items.add(new File(['Lyon'], 'town.txt', { type: 'text/plain' }));
