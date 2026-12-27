@@ -239,13 +239,13 @@ const navCtx = {
   state, go, save, refresh: () => drawDrawer(),
   apps: (all = false) => loadApps(false, all),
   reload: async () => { await loadConversations(); drawDrawer(); },
-  newChat: (projectId, files = [], assistant = null) => {
+  newChat: (projectId, files = [], assistant = null, prompt = "") => {
     const conv = chat.newConversation();
     if (assistant) conv.assistant = assistant;
     conv.projectId = projectId || null;
     const theirs = state.projects.has(projectId) ? null : sharing.shared.projects.get(projectId);
     if (theirs) Object.assign(conv, { sharedOwner: theirs.sharedOwner, sharedOwnerName: theirs.sharedOwnerName });
-    state.drafts.set(conv.id, { conv, prompt: "", files });
+    state.drafts.set(conv.id, { conv, prompt, files });
     go(`#/new/${encodeURIComponent(conv.id)}`);
   },
 };
@@ -306,6 +306,23 @@ function showSignIn(message = "") {
     h("button", { class: "btn", text: t("sign_in"), onclick: () => auth.signIn(location.hash).catch((e) => toast(t("sign_in_failed", { error: e.message }))) })));
 }
 
+/** A page captured by the optional browser extension.  Its data stays in the URL fragment (never in a request to a
+ * third party); the normal session flow preserves that fragment while the person signs in. */
+function capturePrompt(encoded) {
+  try {
+    if (encoded.length > 18000) return "";
+    const raw = atob(encoded.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((encoded.length + 3) % 4));
+    const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(raw, (c) => c.charCodeAt(0))));
+    const clean = (x, max) => String(x || "").replace(/\u0000/g, "").trim().slice(0, max);
+    const title = clean(data.title, 300);
+    const url = clean(data.url, 2000);
+    const selection = clean(data.selection, 8000);
+    if (!url || !/^https?:\/\//i.test(url)) return "";
+    return ["Conserve cette page dans ma bibliothèque puis résume-la.", title && `Titre : ${title}`, `Adresse : ${url}`,
+      selection && `Extrait choisi :\n${selection}`].filter(Boolean).join("\n\n");
+  } catch { return ""; }
+}
+
 function route() {
   if (!auth.isSignedIn()) { showSignIn(auth.sessionExpired() ? t("session_expired") : ""); return; }
   const hash = location.hash || "#/";
@@ -314,6 +331,11 @@ function route() {
   drawDrawer();
   if ((kind === "c" || kind === "chat") && state.conversations.has(id)) showChat(state.conversations.get(id));
   else if (kind === "new" && state.drafts.has(id)) { const d = state.drafts.get(id); showChat(d.conv, d.prompt, d.files); }
+  else if (kind === "capture") {
+    const prompt = capturePrompt(arg);
+    if (prompt) navCtx.newChat("", [], null, prompt);
+    else { toast(t("unavailable")); go("#/"); }
+  }
   else if (kind === "apps") showApps();
   else if (kind === "app") showApp(id);
   else if (kind === "p") showPage(id);
