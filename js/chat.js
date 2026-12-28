@@ -1,6 +1,7 @@
 // The chat: a conversation kept in the store (kind "conversation", the same documents as the Android app), answers
 // streamed from the harness, the widgets and tool calls under each answer.
 
+import { highlight } from "./zone.js";
 import { h, icon, iconButton, clear, toast, uuid, dialog } from "./ui.js";
 import { config, t, local } from "./config.js";
 import { profile } from "./auth.js";
@@ -89,6 +90,10 @@ function turnOptions(conv, projects) {
     think: p ? !!p.think : mine.think, explicit: about?.memory === "explicit", model: mine.model, only };
 }
 
+let onScreen = null;
+/** Attaches [file] to the message being written, if a conversation is on screen. */
+export function attach(file) { return !!onScreen?.root.isConnected && (onScreen.add([file]), true); }
+
 /** The memories a conversation reads, and may have been written to from it. */
 export const memoriesOf = (conv, projects) => turnOptions(conv, projects).memories;
 
@@ -133,20 +138,31 @@ export function render(root, conv, ctx) {
   function drawPending() {
     clear(chipsEl);
     chipsEl.hidden = !pending.length;
-    pending.forEach((a, i) => chipsEl.append(h("span", { class: "chip attachment" }, a.name,
+    field.placeholder = t(pending.some((a) => a.zone) ? "zone_say" : "message");
+    pending.forEach((a, i) => chipsEl.append(h("span", { class: "chip attachment" },
+      a.image && a.raw && commands.changesPart() ? h("button", { class: "part", title: t("zone_title"), "aria-label": `${t("zone_title")}: ${a.name}`, onclick: () => ofPart(a) }, h("img", { src: `data:image/jpeg;base64,${a.zone?.view || a.image}`, alt: "" }), icon("brush")) : null, a.name,
       h("button", { class: "x", title: t("delete"), "aria-label": t("delete"), text: "×", onclick: () => { pending.splice(i, 1); drawPending(); fit(); } }))));
     if (!commandEl.hidden) suggestCommands();
+  }
+
+  /** The part of a picture not sent yet that should change. */
+  async function ofPart(a) {
+    const f = await highlight(`data:image/jpeg;base64,${a.image}`, a.name);
+    if (f && pending.includes(a)) { pending.splice(pending.indexOf(a), 1); await add([f]); }
   }
 
   async function add(list) {
     for (const f of list) {
       const busy = { name: `${f.name}…` };
       pending.push(busy); drawPending();
-      try { Object.assign(busy, await attachment(f), { name: f.name, raw: f }); }
+      if (f.zone) pending = pending.filter((a) => !a.zone);       // one part at a time
+      try { Object.assign(busy, f.zone ? { image: f.zone.image, zone: f.zone } : await attachment(f), { name: f.name, raw: f }); }
       catch (e) { pending.splice(pending.indexOf(busy), 1); toast(t("file_failed", { name: f.name })); }
       drawPending(); fit();
+      if (f.zone) field.focus();
     }
   }
+  onScreen = { root, add };
 
   root.addEventListener("dragover", (e) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); });
   root.addEventListener("drop", (e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); add([...e.dataTransfer.files]); } });
@@ -370,7 +386,7 @@ export function render(root, conv, ctx) {
   async function send() {
     const text = field.value.trim();
     if (pending.some((a) => a.name.endsWith("…"))) return;      // a file is still being read: it would be left out
-    const ready = [...pending];
+    const ready = [...pending].sort((a, b) => !!a.zone - !!b.zone);       // the part is that of the last picture
     if ((!text && !ready.length) || inviting) return;
     const command = config.local || !text.startsWith("/") ? null : commands.named(text, commands.list() || await commands.load());
     if (command?.confirm && await dialog({ title: `/${command.name}`, body: h("p", { text: t("command_confirm", { what: command.title }) }), buttons: [
@@ -402,13 +418,13 @@ export function render(root, conv, ctx) {
     draw();
     if (command) {
       const given = ready.filter((a) => !a.image && a.raw && a.raw.size <= 20 * 1024 * 1024);
-      return answer(ready.map((a) => a.image).filter(Boolean), await Promise.all(given.map((a) => whole(a.raw))));
+      return answer(ready.map((a) => a.image).filter(Boolean), await Promise.all(given.map((a) => whole(a.raw))), ready.at(-1)?.zone);
     }
     if (forSomeone) { conv.updatedAt = Date.now(); ctx.save(conv); ctx.changed?.(conv); return; }     // "@Noémie …": for her, not for the assistant
-    await answer(ready.map((a) => a.image).filter(Boolean), ready.flatMap((a) => [a.file, a.original]).filter(Boolean));
+    await answer(ready.map((a) => a.image).filter(Boolean), ready.flatMap((a) => [a.file, a.original]).filter(Boolean), ready.at(-1)?.zone);
   }
 
-  async function answer(images = [], files = []) {
+  async function answer(images = [], files = [], zone = null) {
     const o = turnOptions(conv, ctx.projects);
     const messages = [];
     // What the person sealed and chose to join (seal.js): never in front of the others of a shared conversation.
@@ -427,7 +443,7 @@ export function render(root, conv, ctx) {
       messages.at(-1).content = asked.documents ? `${asked.content}\n\n${asked.documents}` : asked.content;     // never signed: it begins with "/"
       const c = commands.named(asked.content, commands.list() || await commands.load());
       const last = !images.length && !files.length && !asked.documents && c ? commands.latest(c, conv.messages) : null;
-      if (last?.attached) { if (last.attached.image) images = [last.attached.image]; else files = [last.attached.file]; }
+      if (last?.attached) { if (last.attached.image) { images = [last.attached.image]; zone = last.attached.zone; } else files = [last.attached.file]; }
       else if (last && (sharing.isShared(conv) || conv.sharedOwner)) {        // perhaps made for someone else: read through the conversation
         try {
           const k = last.creation;
@@ -445,6 +461,7 @@ export function render(root, conv, ctx) {
     const shown = !images.length && !asked?.command ? live.pictures(conv) : [];      // of the camera or the screen: this answer only, never kept
     if (shown.length) { images = shown; body.live = live.showing(conv); }
     if (images.length) body.images = images;
+    if (zone && images.length) body.zone = { mask: zone.mask, view: zone.view };
     if (files.length) body.files = files;
     const where = await location();
     if (where) body.location = where;

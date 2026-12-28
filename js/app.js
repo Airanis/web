@@ -17,7 +17,8 @@ import * as seal from "./seal.js";
 import { sealNow } from "./sealview.js";
 import * as sharing from "./sharing.js";
 import { prefs } from "./prefs.js";
-import { writesWith } from "./viewer.js";
+import { highlightsWith, writesWith } from "./viewer.js";
+import { changesPart } from "./commands.js";
 import { firstRun } from "./localviews.js";
 
 const state = {
@@ -252,6 +253,7 @@ const navCtx = {
 };
 
 writesWith((text) => navCtx.newChat(null, [], null, text));
+highlightsWith((file) => { if (!chat.attach(file)) navCtx.newChat(null, [file]); }, changesPart);
 
 function showView(title, fn, { back = false } = {}) {
   const body = view(title, { back });

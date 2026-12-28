@@ -105,6 +105,40 @@ def steps(g, c, shot):
     g.locator(".made-image").nth(1).tap(); g.locator('.image-tools button[title="Ask again in a new chat"]').tap(); expect(count).to_have_count(0)
     expect(g.locator(".composer textarea")).to_have_value('s1\n(images.make {})'); expect(g.locator(".msg")).to_have_count(0); shot("7-again")
 
+    # A part of a picture: highlighted with a finger, over the picture; it goes with the message, for this answer only.
+    sent = []
+    def heard(r): sent.append(r.request.post_data_json); r.fulfill(body='{"message": {"content": "Done"}}\n{"done": true}\n', content_type="application/x-ndjson")
+    g.route("**/api/harness/chat", heard)
+    g.goto("about:blank"); g.goto(site + "/#/c/conv")
+    def line(*at):
+        finger("touchStart", *at[0])
+        for q in at[1:]: finger("touchMove", *q)
+        finger("touchEnd"); g.wait_for_timeout(60)
+    drawn = lambda x, y: g.evaluate("([x, y]) => { const c = document.querySelector('.zone-over'), r = c.getBoundingClientRect(); return c.getContext('2d').getImageData((x - r.left) / r.width * c.width, (y - r.top) / r.height * c.height, 1, 1).data[3] > 0; }", [x, y])
+    tool = lambda name: g.locator(f'.zone-full button[title="{name}"]')
+    g.locator(".made-image").nth(1).tap(); g.locator('.image-tools button[title="Highlight a part"]').tap(); expect(g.locator(".zone-full")).to_be_visible()
+    expect(tool("Undo")).to_be_disabled(); expect(g.locator(".zone-done")).to_be_disabled()
+    r = g.locator(".zone-paper").bounding_box(); cx, cy = r["x"] + r["width"] / 4, r["y"] + r["height"] / 2
+    line((cx, cy), (cx + 10, cy), (cx + 20, cy)); assert drawn(cx + 10, cy) and not drawn(cx + 150, cy)
+    tool("Eraser").tap(); expect(tool("Eraser")).to_have_attribute("aria-pressed", "true"); line((cx, cy), (cx + 10, cy), (cx + 20, cy)); assert not drawn(cx + 10, cy)
+    tool("Undo").tap(); assert drawn(cx + 10, cy); tool("Redo").tap(); assert not drawn(cx + 10, cy); tool("Clear all").tap(); expect(g.locator(".zone-done")).to_be_disabled()
+    tool("Brush").tap()
+    import math
+    line(*[(cx + 50 * math.cos(i * math.pi / 10), cy + 50 * math.sin(i * math.pi / 10)) for i in range(20)]); assert drawn(cx, cy) and not drawn(cx + 150, cy)      # circled: its inside
+    touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": cx, "y": cy, "id": 0}, {"x": cx + 60, "y": cy, "id": 1}]})      # two fingers: a zoom, no stroke
+    for d in (90, 130): touch.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": cx, "y": cy, "id": 0}, {"x": cx + d, "y": cy, "id": 1}]})
+    finger("touchEnd"); assert g.locator(".zone-paper").bounding_box()["width"] > r["width"] * 1.5; shot("8-zone")
+    g.locator(".zone-done").tap(); expect(g.locator(".image-full")).to_have_count(0); expect(g.locator(".chip.attachment .part img")).to_be_visible()
+    f = g.locator(".composer textarea"); expect(f).to_be_focused(); expect(f).to_have_attribute("placeholder", "What should change there?"); shot("9-zone-waiting")
+    g.locator(".chip.attachment .part").tap(); expect(g.locator(".zone-full")).to_be_visible(); g.keyboard.press("Escape"); expect(g.locator(".zone-full")).to_have_count(0); expect(g.locator(".chip.attachment")).to_have_count(1)
+    f.fill("Make it red"); g.locator(".composer .send").tap(); expect(g.locator(".msg").last).to_contain_text("Done")
+    body = sent[-1]; assert len(body["images"]) == 1 and set(body["zone"]) == {"mask", "view"}, body.keys()
+    lit = g.evaluate("""async (d) => { const i = new Image(); i.src = 'data:image/png;base64,' + d; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d'); x.drawImage(i, 0, 0);
+        const p = (a, b) => x.getImageData(a * i.width, b * i.height, 1, 1).data[0]; return [i.width / i.height, p(.25, .5), p(.75, .5), p(.02, .02)]; }""", body["zone"]["mask"])
+    assert abs(lit[0] - 1.5) < 0.01 and lit[1:] == [255, 0, 0], lit
+    f.fill("And now?"); g.locator(".composer .send").tap(); expect(g.locator(".msg").last).to_contain_text("Done"); assert "zone" not in sent[-1] and "images" not in sent[-1]
+    g.unroute("**/api/harness/chat")
+
     # Creations: what the discreet tool made is not there, nor on the way of a swipe, until asked for; never remembered.
     g.goto(site + "/#/library/creations"); expect(g.locator(".cell")).to_have_count(6)
     g.locator(".cell-open", has_text="three.png").tap(); expect(count).to_have_text("4 / 4"); swipe(80, 340); expect(count).to_have_text("3 / 4"); g.keyboard.press("Escape")

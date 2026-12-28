@@ -175,6 +175,25 @@ th { color: var(--muted); font-weight: 600; }
 @media (hover: hover) { .page-nav { display: grid; } }
 .image-tools { display: flex; gap: 8px; position: absolute; top: calc(12px + env(safe-area-inset-top)); right: 12px; }
 .image-tools button { color: #fff; background: rgba(0,0,0,.5); }
+.zone-full { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: #0b0b0d; color: #fff; touch-action: none; user-select: none; }
+.zone-full .icon-btn { color: #fff; }
+.zone-full .icon-btn:disabled { opacity: .35; }
+.zone-top { display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; }
+.zone-top p { flex: 1; margin: 0; font-size: 14px; line-height: 1.3; color: #d4d4d8; }
+.zone-done { display: inline-flex; align-items: center; gap: 6px; background: #f4f4f5; color: #18181b; }
+.zone-done svg { width: 20px; height: 20px; fill: currentColor; }
+.zone-stage { flex: 1; min-height: 0; margin: 0 8px; display: grid; place-items: center; overflow: hidden; cursor: crosshair; touch-action: none; }
+.zone-paper { position: relative; }
+.zone-paper img, .zone-over { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 6px; pointer-events: none; }
+.zone-over { opacity: .55; }
+.zone-tools { display: flex; align-items: center; justify-content: center; gap: 4px; width: fit-content; max-width: calc(100% - 16px); margin: 10px auto calc(12px + env(safe-area-inset-bottom)); padding: 6px 8px; border-radius: 28px; background: #1f1f24; }
+.zone-tools .icon-btn[aria-pressed="true"] { background: var(--accent); }
+.zone-size { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.zone-size input { width: 96px; min-width: 0; accent-color: var(--accent); }
+.zone-dot { flex: none; border-radius: 50%; background: #fff; }
+.chip.attachment .part { position: relative; display: block; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: none; cursor: pointer; }
+.chip.attachment .part img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.chip.attachment .part svg { position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: rgba(0,0,0,.6); fill: #fff; }
 .made-image { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; max-width: 100%; }
 .series-pictures { display: grid; justify-items: start; }
 .series-pictures > * { grid-area: 1 / 1; }

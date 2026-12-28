@@ -9,6 +9,7 @@ import { h, icon, iconButton, dialog, toast } from "./ui.js";
 import { t } from "./config.js";
 import { saveBlob } from "./files.js";
 import { addButton } from "./collect.js";
+import { highlight } from "./zone.js";
 
 const TEXT = /^(text\/|application\/(json|xml|x-yaml|toml))/;
 const TEXT_NAME = /\.(txt|md|csv|tsv|json|ya?ml|toml|xml|srt|vtt|log|ini|py|js|sh|css)$/i;
@@ -28,6 +29,11 @@ export function redoText(c) {
 let write = null;
 /** [fn](text): opens a new chat with this in its field, not sent. Without it, no such button. */
 export const writesWith = (fn) => { write = fn; };
+
+let part = null, parts = () => false;
+/** [fn](file): a picture and the part of it that was highlighted (zone.js), to say what should change. [may](): whether the
+ *  server has a tool for it. Without them, no such button. */
+export const highlightsWith = (fn, may) => { part = fn; parts = may; };
 
 /** The text that goes with a picture, over it. */
 async function said(w) {
@@ -80,7 +86,7 @@ export function showPages(list, start = 0) {
       resolve();
     };
     const key = (e) => {
-      if (document.querySelector(".dialog-back")) return;          // a question over the page has the keys
+      if (document.querySelector(".dialog-back, .zone-full")) return;          // a question over the page has the keys
       if (e.key === "Escape") close();
       else if (e.target.tagName !== "VIDEO" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) go(e.key === "ArrowLeft" ? -1 : 1);
     };
@@ -99,7 +105,7 @@ export function showPages(list, start = 0) {
       count.textContent = list.length > 1 ? `${at + 1} / ${list.length}` : "";
       nav.forEach((b, i) => { b.disabled = !list[at + (i ? 1 : -1)]; });
       tools.replaceChildren(...[p.words?.text ? iconButton("note", p.words.label || t("picture_text"), () => said(p.words)) : null,
-        p.redo && write ? iconButton("regenerate", t("redo_chat"), () => { close(); write(p.redo); }) : null, isImage(p) ? addButton(p) : null, p.load ? iconButton("download", t("download"), async () => { try { saveBlob((await get(p)).blob, p.name); } catch { card(p, t("unavailable")); } }) : null,
+        p.redo && write ? iconButton("regenerate", t("redo_chat"), () => { close(); write(p.redo); }) : null, isImage(p) && part && parts() ? iconButton("brush", t("zone_title"), async () => { const f = img && await highlight(img.src, p.name); if (f) { close(); part(f); } }) : null, isImage(p) ? addButton(p) : null, p.load ? iconButton("download", t("download"), async () => { try { saveBlob((await get(p)).blob, p.name); } catch { card(p, t("unavailable")); } }) : null,
         iconButton("close", t("close"), close)].filter(Boolean));
       for (const old of made.keys()) if (Math.abs(list.indexOf(old) - at) > 1) forget(old);
       let url = isImage(p) ? p.src?.() : "";

@@ -19,6 +19,13 @@ export async function load() {
   return known.list;
 }
 
+/** Whether a tool of the server can change a part of a picture only. An older server does not say it: then no. */
+export function changesPart() {
+  if (config.local) return false;
+  if (!known) { load(); return true; }
+  return !known.list.length || known.list.some((c) => c.zone);          // none known: a profile without commands
+}
+
 /** "/name …" -> its command, or null (then it is an ordinary message). */
 export function named(text, all) {
   const m = /^\s*\/([^\s/]+)(?=\s|$)/.exec(text);
