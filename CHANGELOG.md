@@ -4,6 +4,9 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
 
 ## Not released yet
 
+- Attaching from the library: the server's collections (albums, catalogues…) are there too, a tab each next to the documents, the
+  creations and the vault; their pictures stay hidden until asked for.
+- Thumbnails of the library are back to their full size.
 - A picture, full screen or waiting in the message: highlight a part of it with a finger (brush, eraser, undo, zoom), then say what
   should change there; the server's tools change only this part (server to come).
 - The page of a thing of a catalogue: what you made with it, taken from your creations, comes last (server to come).

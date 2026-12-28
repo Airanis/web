@@ -7,6 +7,7 @@ import { config, t } from "./config.js";
 import * as api from "./api.js";
 import { saveBlob } from "./files.js";
 import { family, isText, redoText, showPages } from "./viewer.js";
+import * as collect from "./collect.js";
 
 const SIDE = 360;                          // of a thumbnail, in pixels
 const MAX_IMAGE = 20 * 1024 * 1024;        // heavier: its type only
@@ -254,20 +255,26 @@ export const fromVault = (v) => ({ key: `vault:${v.id}`, id: v.id, name: v.name 
 
 // Picking for a message ----------------------------------------------------------------------------------------------
 
-/** Files of the library, the creations or the vault, chosen for a message: File objects ([] when cancelled). */
+/** Files of the library, the creations, the vault or a collection of the server, chosen for a message: File objects ([] when cancelled). */
 export async function choose(from = "documents") {
   const picked = new Map();
   const tabs = h("div", { class: "chips", style: { marginBottom: "12px" } }), holder = h("div", { class: "picker" });
   let tab = from, turn = 0, okButton = null;
+  let kept = [], shown = false;                         // the server's collections, a tab each; their pictures: hidden until asked for
+  const open = {};                                      // group -> the collection shown
+  const away = () => { if (document.hidden && shown) { shown = false; if (tab.startsWith("in.")) draw(); } };
+  document.addEventListener("visibilitychange", away);
   const count = () => { okButton ||= holder.closest(".dialog")?.querySelector("footer .btn:last-child"); if (okButton) { okButton.disabled = !picked.size; okButton.textContent = picked.size ? t("attach_n", { n: picked.size }) : t("attach_do"); } };
   const put = (files) => { clear(holder).append(files.length ? fileView(recent(files), { picked, onpick: count }) : h("p", { class: "muted", text: t("empty") })); };
+  const drawTabs = () => clear(tabs).append(...[["documents", t("documents")], ["creations", t("creations")], ["vault", t("vault")], ...kept.map((g) => [`in.${g.group}`, g.label])].map(([k, label]) =>
+    h("button", { class: `chip ${k === tab ? "on" : ""}`, text: label, onclick: () => { tab = k; draw(); } })));
   async function draw() {
     const mine = ++turn;
-    clear(tabs).append(...[["documents", t("documents")], ["creations", t("creations")], ["vault", t("vault")]].map(([k, label]) =>
-      h("button", { class: `chip ${k === tab ? "on" : ""}`, text: label, onclick: () => { tab = k; draw(); } })));
+    drawTabs();
     clear(holder).append(h("span", { class: "spinner" }));
     try {
-      if (tab === "vault") {
+      if (tab.startsWith("in.")) await collection(tab.slice(3), () => mine === turn);
+      else if (tab === "vault") {
         const s = await api.vault.state();
         if (mine !== turn) return;
         if (!s.exists) { clear(holder).append(h("p", { class: "muted", text: t("vault_none") })); return; }
@@ -288,6 +295,29 @@ export async function choose(from = "documents") {
       }
     } catch (e) { if (mine === turn) clear(holder).append(h("p", { class: "muted", text: `${t("unavailable")} (${e.message})` })); }
   }
+  /** The collections of [group], one of them open; [still](): nothing else was asked for meanwhile. */
+  async function collection(group, still) {
+    const l = await collect.names(group);
+    if (!still()) return;
+    if (l.ready === false) {
+      clear(holder).append(h("p", { text: l.message || t("unavailable") }), collect.unlockable(l) ? h("button", { class: "btn", text: t("vault_open"), onclick: async () => { if (await collect.unlock(l)) draw(); } }) : "");
+      return;
+    }
+    const all = l.items || [], name = [open[group], l.open].find((n) => all.some((c) => c.name === n)) || all[0]?.name;
+    if (!name) { clear(holder).append(h("p", { class: "muted", text: t("col_none") })); return; }
+    const d = await collect.show(group, name), items = d.items || [];
+    if (!still()) return;
+    const redraw = () => {
+      const by = new Map();                             // under the titles their server gives them
+      for (const i of items) by.set(i.section || "", [...(by.get(i.section || "") || []), { key: `col:${group}:${name}:${i.id}`, id: i.id, name: i.id, type: "image/jpeg", label: i.caption || i.id, veiled: !shown,
+        load: () => collect.file(group, name, i.id), small: () => collect.file(group, name, i.id, true) }]);
+      clear(holder).append(h("div", { class: "row", style: { marginBottom: "10px" } }, h("div", { class: "chips", style: { flex: "1" } }, all.map((c) => h("button", { class: `chip small ${c.name === name ? "on" : ""}`, "aria-pressed": String(c.name === name),
+        text: `${c.name} · ${c.count}`, onclick: () => { open[group] = c.name; draw(); } }))),
+      items.length ? iconButton(shown ? "eyeoff" : "eye", t(shown ? "col_hide" : "col_show"), () => { shown = !shown; redraw(); }) : ""),
+      ...items.length ? [...by].flatMap(([title, some]) => [title ? h("h3", { text: title }) : "", fileView(some, { picked, onpick: count })]) : [h("p", { class: "muted", text: d.message || t("col_empty") })]);
+    };
+    redraw();
+  }
   function locked() {
     const code = h("input", { class: "field", type: "password", autocomplete: "current-password", "aria-label": t("vault_code"), placeholder: t("vault_code"),
       onkeydown: (e) => { if (e.key === "Enter") open(); } });
@@ -298,10 +328,13 @@ export async function choose(from = "documents") {
   const asked = dialog({ title: t("attach_from_mine"), body: h("div", {}, tabs, holder), buttons: [
     { label: t("cancel"), kind: "secondary", result: null }, { label: t("attach_do"), result: true }] });
   count(); draw();
-  if (!await asked) return [];
+  collect.groups().then((all) => { if (all.length) { kept = all; drawTabs(); } });
+  const ok = await asked;
+  document.removeEventListener("visibilitychange", away);
+  if (!ok) return [];
   const out = [];
   for (const f of picked.values()) {
-    try { out.push(new File([await f.load()], f.name || "file", { type: f.type })); }
+    try { const b = await f.load(); out.push(new File([b], f.name || "file", { type: f.key.startsWith("col:") && b.type || f.type })); }
     catch (e) { toast(t("file_failed", { name: f.name })); }
   }
   return out;

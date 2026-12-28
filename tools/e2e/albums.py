@@ -140,7 +140,7 @@ def fixed(g, shot, paint):
     mine += [{"id": i, "title": f"{i}.png", "filename": f"{i}.png", "type": "image/png", "size": 9, "attachment": i, "createdAt": 1, "recipe": {"group": "a", "tool": "b", "args": {"lora": "lamp"}}} for i in ("one", "two")]
     folds.first.locator("summary").tap(); cells.first.locator(".cell-open").tap(); expect(cells).to_have_count(5); expect(g.locator("p.muted", has_text="None of yours")).to_have_count(0)
     g.wait_for_timeout(200); expect(cells.locator("img")).to_have_count(0); shot("17-made-hidden")
-    eye.tap(); expect(cells.locator("img")).to_have_count(5); shot("18-made"); cells.nth(3).locator(".cell-open").tap(); expect(g.locator(".image-full")).to_contain_text("1 / 2"); g.keyboard.press("Escape"); expect(g.locator(".image-full")).to_have_count(0)
+    eye.tap(); cells.last.scroll_into_view_if_needed(); expect(cells.locator("img")).to_have_count(5); shot("18-made"); cells.nth(3).locator(".cell-open").tap(); expect(g.locator(".image-full")).to_contain_text("1 / 2"); g.keyboard.press("Escape"); expect(g.locator(".image-full")).to_have_count(0)
 
 
 def steps(g, c, shot, albums):
@@ -215,6 +215,17 @@ def steps(g, c, shot, albums):
     # Those a server fills itself: the one it names at once, the other a touch away, hidden until the eye; a page for each.
     fixed(g, shot, paint)
     g.goto(site + "/#/library/in.frame"); expect(g.locator(".card.list .item")).to_have_count(1)
+
+    # The same from a message: the tabs of the server after the person's own, one album then the other, hidden until the eye.
+    albums.albums["Lake"] = {"p1.png": {"caption": "A lake", "data": paint("#46c")}}
+    g.goto("about:blank"); g.goto(site + "/#/c/conv"); g.locator('.composer button[title="Attach a file"]').tap(); dialog.locator(".item", has_text="From the library").tap()
+    tab = lambda name: dialog.locator(".chip", has_text=name)
+    tab("Albums").tap(); expect(tab("Sea · 1")).to_have_class(re.compile(r"\bon\b")); expect(cells).to_have_count(1); tab("Lake · 1").tap(); expect(cells.first).to_contain_text("A lake"); albums.asked.clear()
+    g.wait_for_timeout(300); expect(cells.locator("img")).to_have_count(0); assert cells.first.locator(".thumb").bounding_box()["width"] > 100; shot("19-attach-hidden")
+    dialog.locator('button[title="Show the pictures"]').tap(); expect(cells.locator("img")).to_have_count(1); assert albums.asked == [("file", "1")], albums.asked
+    cells.first.locator(".cell-open").tap(); shot("20-attach"); tab("Models").tap(); expect(cells).to_have_count(3); dialog.locator(".btn", has_text="Attach (1)").tap()
+    expect(dialog).to_have_count(0); expect(g.locator(".chip.attachment")).to_have_count(1); expect(g.locator(".chip.attachment img")).to_have_count(1); assert ("file", "") in albums.asked; shot("21-attached")
+    g.goto(site + "/#/library/in.frame"); expect(g.locator(".card.list .item")).to_have_count(2); del albums.albums["Lake"]
 
     # Closed: opened by a passphrase, which goes to the gateway's own path and never to the harness.
     given = []
