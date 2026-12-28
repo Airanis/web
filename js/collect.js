@@ -2,6 +2,7 @@
 // or from several files chosen. Their screen is collections.js. What they are for is the server's business: it gives the
 // name of the tab, the buttons and the work in progress. Without such a server, nothing of this shows.
 
+import { forget } from "./mentions.js";
 import { h, icon, iconButton, dialog, toast } from "./ui.js";
 import { config, t } from "./config.js";
 import * as api from "./api.js";
@@ -34,7 +35,7 @@ export const about = (group, name, id) => api.json(at(group, `/about?name=${enc(
 export const caption = (group, name, id, text) => post(group, "caption", { name, id, text });
 export const describe = async (group, name, id) => (await post(group, "describe", { name, id })).text || "";
 export const remove = (group, name, ids) => post(group, "remove", { name, ids });
-export const action = (group, name, id, values) => post(group, "action", { name, action: id, values });
+export const action = (group, name, id, values) => post(group, "action", { name, action: id, values }).finally(forget);
 export const stop = (group, name, job) => post(group, "stop", { name, job });
 
 /** What opens closed collections: the passphrase asked, then sent to the path the server gave, on this gateway (never to

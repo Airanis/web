@@ -227,7 +227,7 @@ export function render(root, conv, ctx) {
     commandsEl.hidden = false; commandEl.hidden = true;
     found.forEach((x, i) => commandsEl.append(h("button", { class: "command", role: "option", id: `command-${i}`, tabindex: -1, onclick: () => {
       const start = field.value.slice(0, typed.at), after = field.value.slice(before.length).trimStart();
-      const said = mentions.written(typed.word, x, start + after);
+      const said = mentions.written(typed.word, x, start + after, start);
       field.value = start + said + after;
       field.focus();
       field.setSelectionRange((start + said).length, (start + said).length);

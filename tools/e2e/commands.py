@@ -100,6 +100,10 @@ def scenario(browser, errors):
     field.press("ArrowDown"); field.press("Tab"); expect(field).to_have_value("A boat #style:sea_mist:0.8 and #style:sea_mist:0.6 ")
     field.press_sequentially("#other:se"); expect(menu).to_have_count(0); field.fill("")
     field.press_sequentially("#style:l4"); expect(menu).to_contain_text("Old lamp"); field.press("Escape"); expect(menu).to_be_hidden(); field.fill("")
+    THINGS[0]["first"] = True                    # a favourite: first when it matches, whatever begins with the letters
+    g.reload(); field.press_sequentially("[#style:mi"); expect(menu).to_have_count(2); expect(menu.first).to_contain_text("Mist at sea"); field.press("Tab")
+    first = field.input_value(); field.press_sequentially(", #style:mi"); expect(menu).to_have_count(2); field.press("Tab"); assert field.input_value() == "[#style:sea_mist:0.8 , #style:sea_mist:0.8 ", (first, field.input_value())      # each stands alone
+    field.fill("")
     assert len(asked) == 6, "choosing sends nothing"
     # A text file reaches the tool whole.
     field.press_sequentially("/get-weather ")
