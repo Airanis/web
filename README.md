@@ -215,5 +215,5 @@ Copyright 2026 Vincent (airanis.org).
 
 `tools/e2e/run.py` plays three people in a real browser (Playwright) against the real store and a stand-in for the
 assistant (`tools/stand.py` of the [store](https://github.com/Airanis/store), checked out beside this repository).
-`tools/e2e/commands.py` checks the "/" commands in the same way, `seal.py` what is sealed, `devices.py` notifications without a
+`tools/e2e/commands.py` checks the "/" commands in the same way, `picks.py` choosing pictures in a grid, `seal.py` what is sealed, `devices.py` notifications without a
 push service and the server's care.

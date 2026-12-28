@@ -52,6 +52,13 @@ def scenario(browser, errors):
     c.route("**/api/harness/commands", lambda r: r.fulfill(json={"items": COMMANDS}))
     c.route("**/api/harness/collections", lambda r: r.fulfill(json={"items": [{"group": "studio", "label": "Styles", "fixed": True, "mention": "style"}]}))
     c.route("**/api/harness/collections/studio/mentions", lambda r: r.fulfill(json={"items": THINGS}))
+    # Beside them, words of the server's own (/mentions): the second pass of the page, the first one has an older server (404).
+    newer, pictures = [], []
+    c.route("**/api/harness/mentions", lambda r: r.fulfill(json={"items": [{"word": "style"}, {"word": "Contact"}, {"word": "town"}]}) if newer else r.fulfill(status=404, json={}))
+    c.route("**/api/harness/mentions/*", lambda r: r.fulfill(json={"style": {"items": THINGS, "help": "Range: name:0.4-1"},
+        "Contact": {"items": [{"text": "Mary_Ann", "title": "Mary Ann", "image": "/api/files/face"}, {"text": "Bob", "title": "Bob", "image": "/api/files/gone"}, {"text": "Home", "title": "Home", "detail": "Group"}]},
+        "town": {"items": [{"text": f"town_{i}", "title": f"Town {i}"} for i in range(40)]}}[r.request.url.split("/")[-1]]))
+    c.route("**/api/files/*", lambda r: (pictures.append(r.request.url.split("/")[-1]), r.fulfill(body=PNG, content_type="image/png") if r.request.url.endswith("face") else r.fulfill(status=410, body=""))[1])
     c.route("**/api/harness/chat", chat)
     c.route("**/attachments/x", lambda r: r.fulfill(body=PNG, content_type="image/png"))
     g = c.new_page(); g.set_default_timeout(8000)
@@ -93,7 +100,7 @@ def scenario(browser, errors):
     field.press_sequentially("/etc/hosts is what?"); field.press("Enter"); shows("Done 6.")
     assert "command" not in asked[-1]
     # "#style:" and two letters: the things a server lets a message name; the second one gets its other text.
-    field.press_sequentially("A boat #style:s"); expect(menu).to_have_count(0)
+    field.press_sequentially("A boat #style:x"); expect(menu).to_have_count(0); field.press("Backspace"); field.press_sequentially("s")
     field.press_sequentially("e"); expect(menu).to_have_count(1); expect(menu).to_contain_text("Mist at sea"); expect(menu).to_contain_text("Style · 0.8")
     field.press("Enter"); expect(field).to_have_value("A boat #style:sea_mist:0.8 "); expect(menu).to_have_count(0)
     field.press_sequentially("and #style:mis"); expect(menu).to_have_count(2); expect(menu.first).to_contain_text("Forest"); g.screenshot(path=str(out / "mentions.png"))
@@ -104,6 +111,17 @@ def scenario(browser, errors):
     g.reload(); field.press_sequentially("[#style:mi"); expect(menu).to_have_count(2); expect(menu.first).to_contain_text("Mist at sea"); field.press("Tab")
     first = field.input_value(); field.press_sequentially(", #style:mi"); expect(menu).to_have_count(2); field.press("Tab"); assert field.input_value() == "[#style:sea_mist:0.8 , #style:sea_mist:0.8 ", (first, field.input_value())      # each stands alone
     field.fill("")
+    # A newer server: a short list at once, a thumbnail or the first letter, a line of help above, a long list after two letters.
+    newer.append(1); g.reload(); shown = [m for m in errors if "404" in m]; [errors.remove(m) for m in shown]
+    field.press_sequentially("Send it to #contact:"); expect(menu).to_have_count(3); expect(menu.first.locator(".thumb img")).to_be_visible()
+    expect(menu.nth(1).locator(".thumb")).to_have_text("B"); expect(menu.nth(2)).to_contain_text("Group"); expect(g.locator(".commands-help")).to_have_count(0)
+    g.screenshot(path=str(out / "mentions-thumbs.png"))
+    field.press_sequentially("ma"); expect(menu).to_have_count(1); field.press("Enter"); expect(field).to_have_value("Send it to #contact:Mary_Ann ")
+    assert sorted(pictures) == ["face", "gone"], pictures                       # asked once, however many letters
+    field.fill(""); field.press_sequentially("#town:"); g.wait_for_timeout(300); expect(menu).to_have_count(0); field.press_sequentially("to"); expect(menu).to_have_count(30)
+    field.fill(""); field.press_sequentially("#style:"); expect(menu).to_have_count(3); expect(g.locator(".commands-help")).to_have_text("Range: name:0.4-1"); g.screenshot(path=str(out / "mentions-help.png"))
+    field.press("ArrowDown"); expect(menu.nth(1)).to_have_class("command thing on"); field.press("Escape"); field.fill("")
+    [errors.remove(m) for m in list(errors) if "410" in m]
     assert len(asked) == 6, "choosing sends nothing"
     # A text file reaches the tool whole.
     field.press_sequentially("/get-weather ")

@@ -124,7 +124,7 @@ async function show(f, files) {
 }
 
 /** The finger still down after a long press: lifted, its click goes to nothing (a menu may have opened under it). */
-function unclicked() {
+export function unclicked() {
   const drop = (e) => { e.stopPropagation(); e.preventDefault(); };
   const over = () => { for (const k of ["pointerup", "pointercancel"]) document.removeEventListener(k, over, true); setTimeout(() => document.removeEventListener("click", drop, true), 60); };
   document.addEventListener("click", drop, true);

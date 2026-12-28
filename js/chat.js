@@ -17,6 +17,7 @@ import { memoryOf } from "./assistants.js";
 import * as sharing from "./sharing.js";
 import * as commands from "./commands.js";
 import * as mentions from "./mentions.js";
+import { thumb } from "./thumbs.js";
 import { family, opens } from "./viewer.js";
 import * as live from "./live.js";
 import * as a11y from "./a11y.js";
@@ -214,32 +215,40 @@ export function render(root, conv, ctx) {
     clear(commandEl);
     if (!commandEl.hidden) commandEl.append(...expected(c));
   }
-  /** "#word:" and two letters: what a tool server lets a message name (mentions.js). True: something is offered. */
+  /** "#word:" and the first letters: what a tool server lets a message name (mentions.js). True: something is offered. */
   function suggestThings(before) {
     const typed = config.local ? null : mentions.typed(before);
     if (!typed) return false;
-    const all = mentions.list();
-    if (!all) { mentions.load().then(() => { if (root.isConnected) suggestCommands(); }); return false; }
-    const found = mentions.matching(typed.letters, all[typed.word] || []).slice(0, 30);
-    if (!found.length) return false;
+    const got = mentions.of(typed.word);
+    if (!got) { mentions.load(typed.word).then(() => { if (root.isConnected) suggestCommands(); }); return false; }
+    const found = mentions.offered(typed.letters, got).slice(0, 30);
+    if (!found.length && !(got.help && !typed.letters)) return false;
     chosen = 0;
     clear(commandsEl);
     commandsEl.hidden = false; commandEl.hidden = true;
-    found.forEach((x, i) => commandsEl.append(h("button", { class: "command", role: "option", id: `command-${i}`, tabindex: -1, onclick: () => {
+    if (got.help) commandsEl.append(h("div", { class: "commands-help", role: "presentation", text: got.help }));
+    found.forEach((x, i) => commandsEl.append(h("button", { class: "command thing", role: "option", id: `command-${i}`, tabindex: -1, onclick: () => {
       const start = field.value.slice(0, typed.at), after = field.value.slice(before.length).trimStart();
       const said = mentions.written(typed.word, x, start + after, start);
       field.value = start + said + after;
       field.focus();
       field.setSelectionRange((start + said).length, (start + said).length);
       suggestCommands(); fit();
-    } }, h("strong", { text: x.title || x.text }), h("span", { class: "muted", text: x.detail || "" }))));
+    } }, thumbnail(x), h("span", { class: "thing-said" }, h("strong", { text: x.title || x.text }), x.detail ? h("span", { class: "muted", text: x.detail }) : null))));
     mark();
     return true;
   }
+  /** Its picture, or its first letter: one with none, or that does not come. */
+  function thumbnail(x) {
+    const el = h("span", { class: "thumb", "aria-hidden": "true", text: [...(x.title || x.text)][0]?.toUpperCase() || "" });
+    if (x.image) thumb(x.image).then((src) => { if (src) el.replaceChildren(h("img", { src, alt: "" })); });
+    return el;
+  }
+  const lines = () => [...commandsEl.querySelectorAll(".command")];
   function mark() {
-    [...commandsEl.children].forEach((el, i) => { el.classList.toggle("on", i === chosen); el.setAttribute("aria-selected", i === chosen); });
-    if (commandsEl.hidden) field.removeAttribute("aria-activedescendant");
-    else { field.setAttribute("aria-activedescendant", `command-${chosen}`); commandsEl.children[chosen]?.scrollIntoView({ block: "nearest" }); }
+    lines().forEach((el, i) => { el.classList.toggle("on", i === chosen); el.setAttribute("aria-selected", i === chosen); });
+    if (commandsEl.hidden || !lines().length) field.removeAttribute("aria-activedescendant");
+    else { field.setAttribute("aria-activedescendant", `command-${chosen}`); (chosen ? lines()[chosen] : commandsEl.firstChild)?.scrollIntoView({ block: "nearest" }); }
   }
   function pickCommand(c) {
     const after = field.value.slice(field.selectionStart).trimStart();
@@ -263,11 +272,11 @@ export function render(root, conv, ctx) {
   }
   for (const kind of ["input", "click"]) field.addEventListener(kind, suggestCommands);
   field.addEventListener("keydown", (e) => {
-    if (!commandsEl.hidden && !e.isComposing) {
+    if (!commandsEl.hidden && !e.isComposing && lines().length) {
       const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-      if (step) { e.preventDefault(); chosen = (chosen + step + commandsEl.children.length) % commandsEl.children.length; mark(); return; }
+      if (step) { e.preventDefault(); chosen = (chosen + step + lines().length) % lines().length; mark(); return; }
       if (e.key === "Escape") { e.preventDefault(); commandsEl.hidden = true; mark(); return; }
-      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) { e.preventDefault(); commandsEl.children[chosen]?.click(); return; }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) { e.preventDefault(); lines()[chosen]?.click(); return; }
     }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && window.matchMedia("(pointer: fine)").matches) { e.preventDefault(); if (!controller) send(); }
   });

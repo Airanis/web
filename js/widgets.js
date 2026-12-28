@@ -3,10 +3,11 @@
 //
 // handlers: {prompt(text)}: a list item carrying "prompt" was touched; {open(spec)}: an item opening a page.
 
-import { h, icon, toast } from "./ui.js";
+import { h, icon, iconButton, toast } from "./ui.js";
 import { family, opens, redoText } from "./viewer.js";
 import { mdElement } from "./md.js";
-import { blob } from "./api.js";
+import { blob, toolCall } from "./api.js";
+import { picks } from "./picks.js";
 import { t } from "./config.js";
 
 const CLOCK = "M21,10.12h-6.78l2.74,-2.82c-2.73,-2.7 -7.15,-2.8 -9.88,-0.1 -2.73,2.71 -2.73,7.08 0,9.79s7.15,2.71 9.88,0C18.32,15.65 19,14.08 19,12.1h2c0,1.98 -0.88,4.55 -2.64,6.29 -3.51,3.48 -9.21,3.48 -12.72,0 -3.5,-3.47 -3.53,-9.11 -0.02,-12.58s9.14,-3.47 12.65,0L21,3v7.12zM12.5,8v4.25l3.5,2.08 -0.72,1.21L11,13V8h1.5z";
@@ -157,14 +158,48 @@ export function authImage(src, alt = "", item = null) {
 const picturePage = (img, src, name = "", item = null) => ({ name, type: "image/*", src: () => img.src,
   redo: redoText(item), load: item || src.startsWith("/") ? () => blob(item || { url: src }) : null });
 
-function gallery(d, { prompt, open } = {}) {
-  return h("div", { class: "gallery" }, (d.items || []).slice(0, 60).map((it) => {
-    const act = it.open && open ? () => open(it.open) : it.prompt && prompt ? () => prompt(it.prompt)
-      : /^https?:\/\//.test(it.url || "") ? () => window.open(it.url, "_blank", "noopener") : null;
-    const src = String(it.image || it.url || ""), img = authImage(src, it.title || "");
-    const cell = h("div", { class: "cell", onclick: act }, img, it.title ? h("div", { class: "caption", text: it.title }) : null);
-    return act ? cell : opens(cell, picturePage(img, src, it.title || ""));
-  }));
+/** Pictures in a grid. "pager" {tool, args, param, page, more}: buttons ask the tool for the page before or after, whose grid takes
+ *  this one's place. A long press on a picture chooses several (picks.js). */
+function gallery(d, handlers = {}) {
+  const root = h("div");
+  let busy = false;
+  const draw = (data) => {
+    const grid = h("div", { class: "gallery" }), some = picks(grid), p = data.pager, at = Number(p?.page) || 0;
+    grid.append(...(data.items || []).slice(0, 60).map((it) => galleryCell(it, handlers, some)));
+    const go = async (step) => {
+      if (busy) return;
+      busy = true; root.classList.add("busy");
+      try {
+        const got = (await toolCall(p.tool, { ...(p.args || {}), [p.param || "page"]: at + step })).widgets.find((w) => w.type === "gallery");
+        if (got) { draw(got.data || {}); if (step > 0) root.closest(".card")?.scrollIntoView({ block: "start", behavior: "smooth" }); } else toast(t("unavailable"));
+      } catch (e) { toast(e.message || t("unavailable")); }
+      busy = false; root.classList.remove("busy");
+    };
+    // Written by several people: no page is asked with the rights of whoever touches it.
+    const pages = handlers.open && String(p?.tool || "").includes(".") && (at > 0 || p.more);
+    const button = (name, step, may) => { const b = iconButton(step < 0 ? "back" : "forward", t(name), () => go(step), "small"); b.disabled = !may; return b; };
+    const foot = h("div", { class: "gallery-foot" }, pages ? [button("page_before", -1, at > 0), h("span", { class: "muted", text: String(at + 1) }), button("page_after", 1, !!p.more)] : null,
+      some.some() && (data.items || []).length > 1 ? h("button", { class: "chip small", text: t("select"), onclick: () => some.begin() }) : null);
+    root.replaceChildren(some.bar, grid, ...(foot.childNodes.length ? [foot] : []));
+  };
+  draw(d);
+  return root;
+}
+
+function galleryCell(it, { prompt, open }, some) {
+  const url = String(it.url || ""), act = it.open && open ? () => open(it.open) : it.prompt && prompt ? () => prompt(it.prompt)
+    : /^https?:\/\//.test(url) ? () => window.open(url, "_blank", "noopener") : null;
+  const src = String(it.image || url), img = authImage(src, it.title || "");
+  const el = h("div", { class: "cell" }, img, it.title ? h("div", { class: "caption", text: it.title }) : null);
+  // "picture": url is its large copy, read when it is wanted.
+  const large = it.picture && url.startsWith("/") ? url : src;
+  if (large.startsWith("/") && !it.video) some.add(el, large, it.title || "");
+  if (act) { el.addEventListener("click", act); return el; }
+  if (large === src) return opens(el, picturePage(img, src, it.title || ""));
+  const page = picturePage(img, large, it.title || "");
+  page.load = () => blob({ url: large });
+  page.sharpen = true;           // its small copy at once, then the large one
+  return opens(el, page);
 }
 
 async function save(it) {

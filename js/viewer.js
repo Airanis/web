@@ -128,7 +128,8 @@ export function showPages(list, start = 0) {
           }
         } catch { if (mine === turn && !closed) card(p, t("unavailable")); return; }
       }
-      if (isImage(p)) { img = h("img", { src: url, alt: p.name || "", draggable: "false" }); img.onerror = () => { if (mine === turn) card(p, t("unavailable")); }; stage.replaceChildren(img); }
+      if (isImage(p)) { img = h("img", { src: url, alt: p.name || "", draggable: "false" }); img.onerror = () => { if (mine === turn) card(p, t("unavailable")); }; stage.replaceChildren(img);
+        if (p.sharpen && p.load) { const shown = img; get(p).then((r) => { if (mine === turn && !closed) { shown.onerror = null; shown.src = r.url; } }, () => made.delete(p)); } }
       if (step) { stage.classList.remove("from-left", "from-right"); void stage.offsetWidth; stage.classList.add(step < 0 ? "from-left" : "from-right"); }
       for (const n of [list[at + 1], list[at - 1]]) if (n && isImage(n) && !n.src?.() && n.load) get(n).catch(() => made.delete(n));      // the next one at once
     }
