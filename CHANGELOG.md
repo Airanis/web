@@ -2,16 +2,18 @@
 
 The server's changes are in [harness](https://github.com/Airanis/harness/blob/main/CHANGELOG.md).
 
-## Not released yet
+## 0.3.0
+
+"Server 0.4" marks what needs version 0.4 of the server. Everything else goes on working with a 0.3 server.
 
 - Attaching from the library: the server's collections (albums, catalogues…) are there too, a tab each next to the documents, the
   creations and the vault; their pictures stay hidden until asked for.
 - Thumbnails of the library are back to their full size.
 - A picture, full screen or waiting in the message: highlight a part of it with a finger (brush, eraser, undo, zoom), then say what
-  should change there; the server's tools change only this part (server to come).
-- The page of a thing of a catalogue: what you made with it, taken from your creations, comes last (server to come).
+  should change there; the server's tools change only this part (server 0.4).
+- The page of a thing of a catalogue: what you made with it, taken from your creations, comes last (server 0.4).
 - A command names a picture of the creations by its reference (`#img-…`): it is the one changed, or what serves as a model ("the hat from
-  #img-…"), as the sentence says; one not found is told, nothing is made without it (server to come).
+  #img-…"), as the sentence says; one not found is told, nothing is made without it (server 0.4).
 - Pictures a tool shows in a grid: a long press on one, then a touch on others, to save them, send them to another app, put them in the
   vault or in a collection of the server; buttons for the next page and the one before, when the tool gives pages.
 - Message: what `#` and a word of the server list has a thumbnail each, and a line of help above when there is more to it; a short list shows
@@ -31,16 +33,16 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
   model of your server or your own Ollama, never to a third party; a bar says so all along and stops it at once; nothing is kept.
 - Settings: the size of the text. Everything works with the keyboard and a screen reader: named buttons and fields, focus kept in
   the open window and given back, the answer read once, contrasts, larger targets for a finger, less movement if you ask for it.
-- Settings, Backup: one encrypted file of your whole account on the server, and back (server to come).
+- Settings, Backup: one encrypted file of your whole account on the server, and back (server 0.4).
 - Assistants: instructions, tools and ideas to start with, for one kind of help. Start a chat with one, share it with
   people of the server, or send it as a file; what it is told can always be read first. An assistant can have its own
   memory and documents, apart from your other chats.
 - Connections: a list of known services to connect to (Notion, Todoist, Jira, GitLab, Kiwi.com…), beside any other by its
   address. GitHub, with a key you make there.
-- Computer app: a clearer first window; finds an Ollama running on the computer and offers its models; packages for macOS
-  prepared. Releases must now be signed (Windows, macOS).
+- Computer app: a clearer first window; finds an Ollama running on the computer and offers its models; its own
+  language files for the five languages. Windows and Linux; the Windows installer is still not signed.
 - Settings, This server: its state (services, disk, last backup, HTTPS certificates, new versions) and what to do when
-  something is wrong (server to come).
+  something is wrong (server 0.4).
 - With a server whose tools keep collections of pictures (a trainer's datasets, albums…): one more tab in the library. Any
   picture can be added to one, from the viewer or a selection; each has a caption, by hand or by the model; the server's
   own buttons and work in progress show there.
@@ -52,18 +54,18 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
   same in the library, the creations and the vault.
 - Library, creations and vault: choose several files (long press, Ctrl or Shift and a click, or the button) to attach them to
   a new chat, send them to another app, download them, put them in the vault or delete them.
-- Creations of the tools the server calls discreet are hidden until asked for (server to come).
+- Creations of the tools the server calls discreet are hidden until asked for (server 0.4).
 - Questions, forms and short messages have a softer look; a question that erases something says so, and the keyboard starts on
   Cancel.
 - Videos play in the page: add `media-src 'self' blob:` to your Content-Security-Policy (README).
 - Settings, People: invite someone. Their account is made at the sign-in server, as an adult or a child, and the invitation
-  can be taken back (server to come, with a provider that speaks SCIM 2.0).
+  can be taken back (server 0.4, with a provider that speaks SCIM 2.0).
 - Sealed things: a conversation, a note, a document or something to remember, encrypted in the browser with a key the server
-  does not have. The assistant cannot read them any more; undo it to use them again (server to come).
+  does not have. The assistant cannot read them any more; undo it to use them again (server 0.4).
 - Notifications: Settings lists your devices, what each is told, with or without the content. The computer app and browsers
-  without a push service receive them while they run (server to come).
+  without a push service receive them while they run (server 0.4).
 - Settings, This server: back up and update from the app, once `airanis.sh care on` was run on the machine; administrators
-  are told when something is wrong (server to come).
+  are told when something is wrong (server 0.4).
 
 ## 0.2.0
 

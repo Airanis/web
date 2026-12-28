@@ -1,14 +1,16 @@
 **Trial version** of Airanis on the computer, provided without warranty: please read [this first](https://airanis.org/legal.html#disclaimer).
 
-**New in 0.2.0**
+**New in 0.3.0**
 
-- **Conversations**: import from ChatGPT and Claude; continue from any message in a new conversation.
-- **Tools and services**: "/" runs a server's tool without the model*; outside services (MCP servers) you add for yourself; without a server, the assistant writes and runs code.
-- **Files and pictures**: library, creations and vault as thumbnails, to attach to a message; pictures open full page, to zoom.
-- **For administrators***: Settings › This server (models, tools, limits), and cutting someone's access.
-- **Security***: the page holds no sign-in token any more; everyone signs in once more.
+- **Languages**: German, Spanish and Italian, beside English and French.
+- **Voice**: show the assistant the camera or the screen during a conversation; only to your server or your own Ollama, never to a third party.
+- **Pictures**: highlight a part to change only that one*; several chosen in a grid; one after the other, full screen; the server's collections in the library*.
+- **Assistants** of your own, to share or send as a file; a list of known services to connect to.
+- **Your data***: sealed conversations and notes the server cannot read; a backup of your whole account in one encrypted file; what each device is told.
+- **For everyone**: works with the keyboard and a screen reader; the size of the text.
+- **For administrators***: the state of the server, backup and update from the app, inviting people.
 
-\* With a server in version 0.3 and its new web app. [Full changelog](https://github.com/Airanis/web/blob/main/CHANGELOG.md).
+\* With a server in version 0.4 and its new web app. [Full changelog](https://github.com/Airanis/web/blob/main/CHANGELOG.md).
 
 **The app**
 
@@ -16,21 +18,23 @@
 - An icon near the clock, Ctrl+Alt+Space to show or hide it (not on every Linux desktop), start with the computer: all in the File menu.
 - No telemetry, and no search for new versions: come back here to update.
 
-**macOS**: open the signed `.dmg`, then drag Airanis into Applications. **Windows**: use the signed `.exe`. **Debian, Ubuntu**: the `.deb` (`sudo apt install ./airanis-desktop-*.deb`). **Other Linux**: the `.tar.gz`, then run `airanis`.
+**Windows**: the `.exe`. It is not signed: Windows shows a warning, choose More info, then Run anyway. **Debian, Ubuntu**: the `.deb` (`sudo apt install ./airanis-desktop-*.deb`). **Other Linux**: the `.tar.gz`, then run `airanis`.
 
 ---
 
 **Version d'essai** d'Airanis sur ordinateur, fournie sans garantie : [à lire d'abord](https://airanis.org/legal.html#avertissement).
 
-**Nouveau dans la 0.2.0**
+**Nouveau dans la 0.3.0**
 
-- **Conversations** : import depuis ChatGPT et Claude ; continuer à partir de n'importe quel message dans une nouvelle conversation.
-- **Outils et services** : « / » lance un outil du serveur sans passer par le modèle* ; services extérieurs (serveurs MCP) que vous ajoutez pour vous ; sans serveur, l'assistant écrit et lance du code.
-- **Fichiers et images** : bibliothèque, créations et coffre en vignettes, à joindre à un message ; les images s'ouvrent en pleine page, pour zoomer.
-- **Pour les administrateurs*** : Paramètres › Ce serveur (modèles, outils, limites), et couper l'accès de quelqu'un.
-- **Sécurité*** : la page ne garde plus aucun jeton de connexion ; chacun se connecte une fois de plus.
+- **Langues** : allemand, espagnol et italien, en plus du français et de l'anglais.
+- **Voix** : montrer la caméra ou l'écran à l'assistant pendant une conversation ; seulement à votre serveur ou à votre propre Ollama, jamais à un tiers.
+- **Images** : surligner une partie pour ne changer qu'elle* ; en choisir plusieurs dans une grille ; les faire défiler en plein écran ; les collections du serveur dans la bibliothèque*.
+- **Assistants** à vous, à partager ou à envoyer en fichier ; une liste de services connus à relier.
+- **Vos données*** : conversations et notes scellées que le serveur ne peut pas lire ; sauvegarde de tout votre compte dans un fichier chiffré ; ce que reçoit chaque appareil.
+- **Pour tous** : marche au clavier et avec un lecteur d'écran ; taille du texte.
+- **Pour les administrateurs*** : l'état du serveur, la sauvegarde et la mise à jour depuis l'app, les invitations.
 
-\* Avec un serveur en version 0.3 et sa nouvelle app web.
+\* Avec un serveur en version 0.4 et sa nouvelle app web.
 
 **L'app**
 
@@ -38,4 +42,4 @@
 - Une icône près de l'horloge, Ctrl+Alt+Espace pour l'afficher ou la cacher (pas sur tous les bureaux Linux), démarrage avec l'ordinateur : tout est dans le menu Fichier.
 - Aucune télémétrie, et aucune recherche de nouvelle version : revenez ici pour mettre à jour.
 
-**macOS** : ouvrez le `.dmg` signé, puis glissez Airanis dans Applications. **Windows** : utilisez le `.exe` signé. **Debian, Ubuntu** : le `.deb` (`sudo apt install ./airanis-desktop-*.deb`). **Autre Linux** : le `.tar.gz`, puis lancez `airanis`.
+**Windows** : le `.exe`. Il n'est pas signé : Windows affiche un avertissement, choisissez Informations complémentaires, puis Exécuter quand même. **Debian, Ubuntu** : le `.deb` (`sudo apt install ./airanis-desktop-*.deb`). **Autre Linux** : le `.tar.gz`, puis lancez `airanis`.

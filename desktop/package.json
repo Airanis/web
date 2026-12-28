@@ -1,7 +1,7 @@
 {
   "name": "airanis-desktop",
   "productName": "Airanis",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Airanis on the computer: a window of its own, with your server or without one",
   "homepage": "https://airanis.org",
   "author": "Vincent <vincent@airanis.org>",
@@ -19,7 +19,7 @@
     "files": ["main.js", "preload.cjs", "texts.js", "start/**", "site/**", "icon.png"],
     "directories": { "output": "dist" },
     "npmRebuild": false,
-    "electronLanguages": ["en-US", "fr"],
+    "electronLanguages": ["en-US", "fr", "de", "es", "it"],
     "electronFuses": {
       "runAsNode": false,
       "enableNodeOptionsEnvironmentVariable": false,
