@@ -76,6 +76,7 @@ async function catalogue(holder, group, label, open, go) {
   document.addEventListener("visibilitychange", hide);
   const eye = () => iconButton(shownIn ? "eyeoff" : "eye", t(shownIn ? "col_hide" : "col_show"), () => { shownIn = shownIn ? "" : group; redraw(); });
   const files = (items) => items.map((i) => ({ key: `col:${group}:${name}:${i.id}`, id: i.id, name: i.id, type: "image/jpeg", label: i.caption || i.id, veiled: !shownIn,
+    words: i.text ? { label: i.text_label || "", text: i.text, note: i.note || "" } : null,
     load: () => collect.file(group, name, i.id), small: () => collect.file(group, name, i.id, true) }));
 
   async function page() {

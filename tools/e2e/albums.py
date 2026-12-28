@@ -101,7 +101,7 @@ def fixed(g, shot, paint):
             return r.fulfill(json={"items": [{"id": "lamp", "caption": "Old Lamp"}] + ([] if on else [{"id": "sea", "caption": "Sea Style"}]), "jobs": [{"id": "a", "label": "Adding Sea", "state": "running" if on else "done", "detail": "10 of 40 MB" if on else "Added", "progress": 25}]})
         if what == "show" and titled[0]: return r.fulfill(json={"items": [{"id": "lamp", "caption": "Old Lamp", "section": "Light"}, {"id": "neon", "caption": "Neon", "section": "Light"}, {"id": "sea", "caption": "Sea Style", "section": "Sea"}]})
         if what == "show": return r.fulfill(json={"items": [{"id": "lamp", "caption": "Old Lamp"}, {"id": "sea", "caption": "Sea Style"}]} if q["name"] == "Second" else {"items": [], "message": "None of these yet"})
-        if what == "about": return r.fulfill(json={"title": "Old Lamp", "text": "**Words**: lamp <b id=raw>x</b>", "link": "https://example.org/1", "link_label": "Its site", "items": [{"id": f"lamp:{i}", "caption": str(i + 1)} for i in range(3)],
+        if what == "about": return r.fulfill(json={"title": "Old Lamp", "text": "**Words**: lamp <b id=raw>x</b>", "link": "https://example.org/1", "link_label": "Its site", "items": [{"id": f"lamp:{i}", "caption": str(i + 1), **({"text": "An old lamp <i>on</i> a table", "text_label": "Prompt", "note": "Not: rain"} if i == 1 else {})} for i in range(3)],
             "items_label": "Made with it", "actions": [{"id": "keep:lamp", "label": "Keep", "icon": "pin"}, {"id": "drop:lamp", "label": "Throw away", "button": "Yes", "hint": "Gone for good.", "icon": "delete", "danger": True}]})
         if what == "action": did.append(r.request.post_data_json["action"]); return r.fulfill(json={"message": "Done", **({"name": ""} if did[-1].startswith("drop") else {})})
         read.append(q["id"]); r.fulfill(body=sea, content_type="image/png")
@@ -117,7 +117,11 @@ def fixed(g, shot, paint):
     eye.tap(); expect(cells.locator("img")).to_have_count(2); shot("11-shown")
     cells.first.locator(".cell-open").tap(); expect(g.locator(".card.md strong")).to_have_text("Words"); expect(g.locator("#raw")).to_have_count(0); expect(cells.locator("img")).to_have_count(3); shot("12-page")      # still shown on its page
     expect(g.locator("a.btn")).to_have_attribute("href", "https://example.org/1")
-    cells.nth(1).locator(".cell-open").tap(); expect(g.locator(".image-full")).to_contain_text("2 / 3"); expect(g.locator('.image-tools button[title="Add to Albums"]')).to_have_count(1); g.keyboard.press("Escape")
+    cells.nth(1).locator(".cell-open").tap(); expect(g.locator(".image-full")).to_contain_text("2 / 3"); expect(g.locator('.image-tools button[title="Add to Albums"]')).to_have_count(1)
+    # The text that goes with this one, from the button at the top; the next one has none.
+    said = g.locator('.image-tools button[title="Prompt"]'); said.tap(); expect(g.locator(".dialog")).to_contain_text("An old lamp <i>on</i> a table"); expect(g.locator(".dialog")).to_contain_text("Not: rain"); shot("12b-words")
+    g.locator(".dialog").get_by_role("button", name="Copy").tap(); expect(g.locator(".dialog")).to_have_count(0); g.keyboard.press("ArrowRight"); expect(g.locator(".image-full")).to_contain_text("3 / 3"); expect(said).to_have_count(0)
+    g.keyboard.press("Escape"); expect(g.locator(".image-full")).to_have_count(0)
     # The server's buttons: one runs at once, the other asks first and its picture is no more.
     expect(g.locator("h3", has_text="Made with it")).to_be_visible(); g.get_by_role("button", name="Keep").tap(); expect(g.locator(".toast")).to_contain_text("Done"); expect(cells).to_have_count(3)
     g.get_by_role("button", name="Throw away").tap(); expect(g.locator(".dialog")).to_contain_text("Gone for good."); shot("13-danger"); assert did == ["keep:lamp"], did

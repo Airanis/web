@@ -23,7 +23,7 @@ export function widget(w, handlers = {}) {
       case "chart": body = chart(d); break;
       case "table": body = table(d); break;
       case "gallery": case "mosaic": body = gallery(d, handlers); break;
-      case "file": body = files(d); break;
+      case "file": body = files(d, handlers); break;
       default: body = raw(d);
     }
   } catch { body = raw(d); }
@@ -177,13 +177,40 @@ async function save(it) {
   } catch (e) { toast(`${t("unavailable")} (${e.message})`); }
 }
 
-function files(d) {
-  return h("div", {}, (d.items || []).map((it) => {
+/** Pictures that differ by one setting only (harness creations.py, "series"): one shown at a time, a slider under them.
+ *  They are all there, one over the other: the slider asks nothing. [keep](item): only this one stays in the answer. */
+const places = new Map();                  // where each slider was left, for an answer drawn again
+function series(items, keep) {
+  const { id, name } = items[0].series, last = items.length - 1;
+  let at = Math.min(places.get(id) ?? last, last);
+  const pictures = items.map(picture);
+  const value = h("span", { class: "series-value", "aria-hidden": "true" });
+  const bar = h("input", { type: "range", min: 0, max: last, step: 1, "aria-label": name || t("series_setting"), oninput: () => { at = Number(bar.value); draw(); } });
+  const draw = () => {
+    places.set(id, at);
+    pictures.forEach((p, i) => p.classList.toggle("off", i !== at));
+    value.textContent = [name, items[at].series.label].filter(Boolean).join(" ");
+    bar.setAttribute("aria-valuetext", items[at].series.label);
+  };
+  bar.value = at; draw();
+  return h("div", { class: "made-series" }, h("div", { class: "series-pictures" }, pictures), bar,
+    h("div", { class: "series-row" }, value, keep ? h("button", { class: "btn secondary", onclick: () => keep(items[at]) }, t("series_keep")) : null));
+}
+
+function picture(it) {                     // a picture a tool made: touched, it opens large
+  const img = authImage(it.url || "", it.title || "", it);
+  return opens(h("button", { class: "made-image", title: t("enlarge"), "aria-label": t("enlarge") }, img), picturePage(img, "", it.filename || it.title || "", it));
+}
+
+const inSeries = (it) => it.series?.id && String(it.type || "").startsWith("image/") ? it.series.id : null;
+
+function files(d, { keep } = {}) {
+  const items = d.items || [], done = new Set();
+  return h("div", {}, items.map((it) => {
+    const id = inSeries(it), all = id ? items.filter((x) => inSeries(x) === id) : [];
+    if (all.length > 1) return done.has(id) ? null : (done.add(id), series(all, keep));
     const type = String(it.type || "");
-    if (type.startsWith("image/")) {        // a picture a tool made: touched, it opens large
-      const img = authImage(it.url || "", it.title || "", it);
-      return opens(h("button", { class: "made-image", title: t("enlarge"), "aria-label": t("enlarge") }, img), picturePage(img, "", it.filename || it.title || "", it));
-    }
+    if (type.startsWith("image/")) return picture(it);
     const name = it.title || it.filename || "", page = { name: it.filename || name, type, load: () => blob(it) };
     return h("div", { class: "file-row" }, icon(type.startsWith("video/") ? "play" : "file"),
       family(page) ? opens(h("button", { class: "label", text: name }), page) : h("span", { class: "label", text: name }),

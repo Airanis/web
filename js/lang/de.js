@@ -91,7 +91,7 @@ export const texts = {
   connection_refused: "Der Dienst hat die Anmeldung abgelehnt.", connection_many: "Höchstens {n} Dienste.",
   connection_needs_client: "Dieser Dienst registriert Apps nicht von selbst: Leg dort eine Anwendung mit der Rücksprungadresse {redirect} an und gib hier ihre Kennung ein.",
   local_code: "Den Assistenten Code ausführen lassen", col_add_title: "Zu {label} hinzufügen", col_new: "Neue Sammlung", col_again: "Noch einmal versuchen",
-  seal_passphrase: "Passphrase", col_passphrase: "Passphrase", col_show: "Bilder zeigen",
+  seal_passphrase: "Passphrase", col_passphrase: "Passphrase", series_keep: "Dieses behalten", series_kept: "Hier behalten. Die anderen bleiben unter Kreationen.", series_setting: "Einstellung", picture_text: "Text zum Bild", col_show: "Bilder zeigen",
   col_hint: "Hier kann jedes Bild der App hinzugefügt werden: Öffne es, dann der Knopf oben.", col_add_pictures: "Bilder hinzufügen",
   col_no_caption: "Ohne Bildunterschrift", col_empty: "Kein Bild.", col_caption: "Bildunterschrift", col_caption_add: "Bildunterschrift hinzufügen",
   col_caption_edit: "Bildunterschrift ändern", col_caption_make: "Bildunterschrift erzeugen", col_started: "Gestartet.", col_stopped: "Gestoppt",

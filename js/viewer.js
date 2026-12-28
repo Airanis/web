@@ -1,9 +1,10 @@
 // Files over the whole page, one after the other: swipe (or the arrows) goes to the one before or after, among those of
 // the same place (a conversation, a page of the library): pictures and videos together, documents together.
 //
-// A page: {name, type, src() -> address already shown (a picture), load() -> Blob}, one of the two at least.
+// A page: {name, type, src() -> address already shown (a picture), load() -> Blob}, one of the two at least; [words]
+// {label, text, note}: a text that goes with it (what made a picture…), read and copied by a button at the top.
 
-import { h, icon, iconButton } from "./ui.js";
+import { h, icon, iconButton, dialog, toast } from "./ui.js";
 import { t } from "./config.js";
 import { saveBlob } from "./files.js";
 import { addButton } from "./collect.js";
@@ -17,6 +18,13 @@ const isImage = (f) => String(f.type || "").startsWith("image/");
 const isVideo = (f) => String(f.type || "").startsWith("video/");
 /** Files seen in one go: "media" (pictures, videos), "document"; "" for a sound, which has no page. */
 export const family = (f) => isImage(f) || isVideo(f) ? "media" : String(f.type || "").startsWith("audio/") ? "" : "document";
+
+/** The text that goes with a picture, over it. */
+async function said(w) {
+  const ok = await dialog({ title: w.label || t("picture_text"), body: h("div", {}, h("p", { class: "picture-text", text: w.text }), w.note ? h("p", { class: "muted", text: w.note }) : null),
+    buttons: [{ label: t("close"), kind: "secondary", result: null }, { label: t("copy"), result: "copy" }] });
+  if (ok === "copy") navigator.clipboard?.writeText(w.text).then(() => toast(t("copied")), (e) => toast(e.message));
+}
 
 const pages = new WeakMap();               // element -> its page
 
@@ -80,7 +88,7 @@ export function showPages(list, start = 0) {
       back.classList.toggle("doc", !isImage(p));
       count.textContent = list.length > 1 ? `${at + 1} / ${list.length}` : "";
       nav.forEach((b, i) => { b.disabled = !list[at + (i ? 1 : -1)]; });
-      tools.replaceChildren(...[isImage(p) ? addButton(p) : null, p.load ? iconButton("download", t("download"), async () => { try { saveBlob((await get(p)).blob, p.name); } catch { card(p, t("unavailable")); } }) : null,
+      tools.replaceChildren(...[p.words?.text ? iconButton("note", p.words.label || t("picture_text"), () => said(p.words)) : null, isImage(p) ? addButton(p) : null, p.load ? iconButton("download", t("download"), async () => { try { saveBlob((await get(p)).blob, p.name); } catch { card(p, t("unavailable")); } }) : null,
         iconButton("close", t("close"), close)].filter(Boolean));
       for (const old of made.keys()) if (Math.abs(list.indexOf(old) - at) > 1) forget(old);
       let url = isImage(p) ? p.src?.() : "";

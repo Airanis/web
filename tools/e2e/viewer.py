@@ -86,6 +86,21 @@ def steps(g, c, shot):
     assert d.value.suggested_filename == "page.html"
     g.locator('.image-tools button[title="Close"]').tap(); expect(count).to_have_count(0)
 
+    # A series: one picture shown, a slider for the others; one kept, the others leave the answer for good.
+    for i, color in enumerate(("#223", "#557", "#99b")): put(f"attachments/s{i}", paint(color), "image/png", f"s{i}.png")
+    serie = [{**made["one"], "id": f"s{i}", "attachment": f"s{i}", "title": f"s{i}", "filename": f"s{i}.png",
+              "series": {"id": "serie", "name": "strength", "label": v}} for i, v in enumerate(("0.2", "0.5", "0.8"))]
+    put("entities/conversation/several", {"id": "several", "title": "Series", "createdAt": now, "updatedAt": now,
+        "messages": [{"role": "user", "content": "Go"}, {"role": "assistant", "content": "Here", "creations": [made["two"], *serie]}]})
+    g.goto("about:blank"); g.goto(site + "/#/c/several")
+    bar, value, seen = g.locator(".made-series input"), g.locator(".series-value"), g.locator(".made-series .made-image:not(.off) img")
+    expect(g.locator(".made-image img")).to_have_count(4); expect(value).to_have_text("strength 0.8"); expect(seen).to_have_attribute("alt", "s2")
+    bar.focus(); g.keyboard.press("ArrowLeft"); expect(value).to_have_text("strength 0.5"); expect(bar).to_have_attribute("aria-valuetext", "0.5"); shot("6-series")
+    seen.tap(); expect(count).to_have_text("3 / 4"); g.keyboard.press("Escape"); expect(count).to_have_count(0)
+    g.locator(".made-series .btn").tap(); expect(g.locator(".made-series")).to_have_count(0); expect(g.locator(".made-image img")).to_have_count(2)
+    g.wait_for_timeout(1500); g.goto("about:blank"); g.goto(site + "/#/c/several")
+    expect(g.locator(".made-image img")).to_have_count(2); expect(g.locator(".made-image img").nth(1)).to_have_attribute("alt", "s1")
+
     # Creations: what the discreet tool made is not there, nor on the way of a swipe, until asked for; never remembered.
     g.goto(site + "/#/library/creations"); expect(g.locator(".cell")).to_have_count(6)
     g.locator(".cell-open", has_text="three.png").tap(); expect(count).to_have_text("4 / 4"); swipe(80, 340); expect(count).to_have_text("3 / 4"); g.keyboard.press("Escape")

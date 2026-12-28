@@ -295,7 +295,12 @@ export function render(root, conv, ctx) {
     if (m.widgets?.length) el.append(h("div", { class: "widgets" }, m.widgets.map((w) => widget(w, {
       prompt: (p) => { field.value = p; fit(); field.focus(); }, // Written by several people: a page (it calls tools) would open with the rights of whoever touches it.
       open: sharing.isShared(conv) ? null : (spec) => ctx.openPage?.(spec) }))));
-    if (m.creations?.length) el.append(widget({ type: "file", title: "", data: { items: sharing.isShared(conv) || conv.sharedOwner ? m.creations.map((k) => ({ ...k, sharedIn: { owner: conv.sharedOwner || sharing.shared.me, id: conv.id } })) : m.creations } }));
+    if (m.creations?.length) el.append(widget({ type: "file", title: "", data: { items: sharing.isShared(conv) || conv.sharedOwner ? m.creations.map((k) => ({ ...k, sharedIn: { owner: conv.sharedOwner || sharing.shared.me, id: conv.id } })) : m.creations } },
+      // One picture of a series kept: the others leave the answer, not the Creations.
+      m.live || controller || conv.sharedOwner || sharing.isShared(conv) ? {} : { keep: (k) => {
+        m.creations = m.creations.filter((x) => x.series?.id !== k.series.id || x.id === k.id).map((x) => x.id === k.id ? { ...x, series: undefined } : x);
+        conv.updatedAt = Date.now(); ctx.save(conv); fill(el, m, i); toast(t("series_kept"));
+      } }));
     if (m.tools?.length) el.append(h("details", { class: "tools" }, h("summary", { text: t("tools_used", { n: m.tools.length }) }),
       m.tools.map((c) => h("div", {}, h("strong", { text: `${c.label || c.group}${c.tool ? " · " + c.tool : ""}${c.ok === false ? " ✗" : ""}` }),
         c.arguments ? h("pre", { text: c.arguments }) : null, c.result ? h("pre", { text: c.result }) : null))));
