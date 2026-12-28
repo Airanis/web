@@ -86,7 +86,7 @@ export const texts = {
   connection_many: "Al massimo {n} servizi.",
   connection_needs_client: "Questo servizio non registra le app da solo: crea lì un'applicazione con l'indirizzo di ritorno {redirect} e inserisci qui il suo identificativo.",
   local_code: "Lascia che l'assistente esegua codice", col_add_title: "Aggiungi a {label}", col_new: "Nuova raccolta", col_again: "Riprova",
-  seal_passphrase: "Passphrase", col_passphrase: "Passphrase", series_keep: "Tieni questa", series_kept: "Tenuta qui. Le altre restano in Creazioni.", series_setting: "Impostazione", picture_text: "Testo dell'immagine", col_show: "Mostra le immagini",
+  seal_passphrase: "Passphrase", col_passphrase: "Passphrase", redo_chat: "Richiedilo in una nuova chat", series_keep: "Tieni questa", series_kept: "Tenuta qui. Le altre restano in Creazioni.", series_setting: "Impostazione", picture_text: "Testo dell'immagine", col_show: "Mostra le immagini",
   col_hint: "Qui si può aggiungere qualsiasi immagine dell'app: aprila, poi usa il pulsante in alto.", col_add_pictures: "Aggiungi immagini",
   col_no_caption: "Senza didascalia", col_empty: "Nessuna immagine.", col_caption: "Didascalia", col_caption_add: "Aggiungi una didascalia",
   col_caption_edit: "Modifica la didascalia", col_caption_make: "Genera la didascalia", col_started: "Avviato.", col_stopped: "Fermato", col_count: "{n} immagini",

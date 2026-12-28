@@ -4,6 +4,7 @@ The server's changes are in [harness](https://github.com/Airanis/harness/blob/ma
 
 ## Not released yet
 
+- A creation, or a picture of a catalogue, full screen: a button at the top asks for it again in a new chat, its request written in the field.
 - Pictures a tool made with only one setting changed (`series`) show as one, with a slider under it, and a button to keep the one shown.
 - A picture of a catalogue's page, full screen: a button at the top shows the text that goes with it (what made it), to copy.
 - Mini-apps: actions can be round buttons with their own icon (`iconPath`, `row`), under a block's search field (`under`).

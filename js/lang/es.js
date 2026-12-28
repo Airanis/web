@@ -89,7 +89,7 @@ export const texts = {
   connection_many: "{n} servicios como máximo.",
   connection_needs_client: "Este servicio no registra apps por sí mismo: crea allí una aplicación con la dirección de retorno {redirect} y pon aquí su identificador.",
   local_code: "Dejar que el asistente ejecute código", col_add_title: "Añadir a {label}", col_new: "Nueva colección", col_again: "Reintentar",
-  seal_passphrase: "Frase de contraseña", col_passphrase: "Frase de contraseña", series_keep: "Conservar esta", series_kept: "Conservada aquí. Las demás siguen en Creaciones.", series_setting: "Ajuste", picture_text: "Texto de la imagen", col_show: "Mostrar las imágenes",
+  seal_passphrase: "Frase de contraseña", col_passphrase: "Frase de contraseña", redo_chat: "Volver a pedirlo en un chat nuevo", series_keep: "Conservar esta", series_kept: "Conservada aquí. Las demás siguen en Creaciones.", series_setting: "Ajuste", picture_text: "Texto de la imagen", col_show: "Mostrar las imágenes",
   col_hint: "Aquí se puede añadir cualquier imagen de la app: ábrela y usa el botón de arriba.", col_add_pictures: "Añadir imágenes", col_no_caption: "Sin descripción",
   col_empty: "Ninguna imagen.", col_caption: "Descripción", col_caption_add: "Añadir una descripción", col_caption_edit: "Cambiar la descripción",
   col_caption_make: "Generar la descripción", col_started: "Iniciado.", col_stopped: "Parado", col_count: "{n} imágenes", col_added_n: "{n} imágenes añadidas a {name}.",

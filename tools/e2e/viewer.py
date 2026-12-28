@@ -101,6 +101,10 @@ def steps(g, c, shot):
     g.wait_for_timeout(1500); g.goto("about:blank"); g.goto(site + "/#/c/several")
     expect(g.locator(".made-image img")).to_have_count(2); expect(g.locator(".made-image img").nth(1)).to_have_attribute("alt", "s1")
 
+    # Asked again: a button over the picture writes its request in a new chat, not sent.
+    g.locator(".made-image").nth(1).tap(); g.locator('.image-tools button[title="Ask again in a new chat"]').tap(); expect(count).to_have_count(0)
+    expect(g.locator(".composer textarea")).to_have_value('s1\n(images.make {})'); expect(g.locator(".msg")).to_have_count(0); shot("7-again")
+
     # Creations: what the discreet tool made is not there, nor on the way of a swipe, until asked for; never remembered.
     g.goto(site + "/#/library/creations"); expect(g.locator(".cell")).to_have_count(6)
     g.locator(".cell-open", has_text="three.png").tap(); expect(count).to_have_text("4 / 4"); swipe(80, 340); expect(count).to_have_text("3 / 4"); g.keyboard.press("Escape")

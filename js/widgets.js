@@ -4,7 +4,7 @@
 // handlers: {prompt(text)}: a list item carrying "prompt" was touched; {open(spec)}: an item opening a page.
 
 import { h, icon, toast } from "./ui.js";
-import { family, opens } from "./viewer.js";
+import { family, opens, redoText } from "./viewer.js";
 import { mdElement } from "./md.js";
 import { blob } from "./api.js";
 import { t } from "./config.js";
@@ -155,7 +155,7 @@ export function authImage(src, alt = "", item = null) {
 
 /** The page of a picture drawn as [img] (viewer.js); [item]: the file behind it, when it can be downloaded. */
 const picturePage = (img, src, name = "", item = null) => ({ name, type: "image/*", src: () => img.src,
-  load: item || src.startsWith("/") ? () => blob(item || { url: src }) : null });
+  redo: redoText(item), load: item || src.startsWith("/") ? () => blob(item || { url: src }) : null });
 
 function gallery(d, { prompt, open } = {}) {
   return h("div", { class: "gallery" }, (d.items || []).slice(0, 60).map((it) => {
@@ -211,7 +211,7 @@ function files(d, { keep } = {}) {
     if (all.length > 1) return done.has(id) ? null : (done.add(id), series(all, keep));
     const type = String(it.type || "");
     if (type.startsWith("image/")) return picture(it);
-    const name = it.title || it.filename || "", page = { name: it.filename || name, type, load: () => blob(it) };
+    const name = it.title || it.filename || "", page = { name: it.filename || name, type, redo: redoText(it), load: () => blob(it) };
     return h("div", { class: "file-row" }, icon(type.startsWith("video/") ? "play" : "file"),
       family(page) ? opens(h("button", { class: "label", text: name }), page) : h("span", { class: "label", text: name }),
       h("button", { class: "btn secondary", onclick: () => save(it) }, t("download")));

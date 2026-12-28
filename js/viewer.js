@@ -2,7 +2,8 @@
 // the same place (a conversation, a page of the library): pictures and videos together, documents together.
 //
 // A page: {name, type, src() -> address already shown (a picture), load() -> Blob}, one of the two at least; [words]
-// {label, text, note}: a text that goes with it (what made a picture…), read and copied by a button at the top.
+// {label, text, note}: a text that goes with it (what made a picture…), read and copied by a button at the top;
+// [redo]: what a button writes in a new chat, to have it made again.
 
 import { h, icon, iconButton, dialog, toast } from "./ui.js";
 import { t } from "./config.js";
@@ -18,6 +19,15 @@ const isImage = (f) => String(f.type || "").startsWith("image/");
 const isVideo = (f) => String(f.type || "").startsWith("video/");
 /** Files seen in one go: "media" (pictures, videos), "document"; "" for a sound, which has no page. */
 export const family = (f) => isImage(f) || isVideo(f) ? "media" : String(f.type || "").startsWith("audio/") ? "" : "document";
+
+/** What asks for a creation again: what the person said, then how the tool was called (to change at will); "" without it. */
+export function redoText(c) {
+  const r = c?.recipe;
+  return r ? `${String(r.said || c.title || c.filename || "").trim()}\n(${r.group || ""}.${r.tool || ""} ${JSON.stringify(r.args || {})})` : "";
+}
+let write = null;
+/** [fn](text): opens a new chat with this in its field, not sent. Without it, no such button. */
+export const writesWith = (fn) => { write = fn; };
 
 /** The text that goes with a picture, over it. */
 async function said(w) {
@@ -88,7 +98,8 @@ export function showPages(list, start = 0) {
       back.classList.toggle("doc", !isImage(p));
       count.textContent = list.length > 1 ? `${at + 1} / ${list.length}` : "";
       nav.forEach((b, i) => { b.disabled = !list[at + (i ? 1 : -1)]; });
-      tools.replaceChildren(...[p.words?.text ? iconButton("note", p.words.label || t("picture_text"), () => said(p.words)) : null, isImage(p) ? addButton(p) : null, p.load ? iconButton("download", t("download"), async () => { try { saveBlob((await get(p)).blob, p.name); } catch { card(p, t("unavailable")); } }) : null,
+      tools.replaceChildren(...[p.words?.text ? iconButton("note", p.words.label || t("picture_text"), () => said(p.words)) : null,
+        p.redo && write ? iconButton("regenerate", t("redo_chat"), () => { close(); write(p.redo); }) : null, isImage(p) ? addButton(p) : null, p.load ? iconButton("download", t("download"), async () => { try { saveBlob((await get(p)).blob, p.name); } catch { card(p, t("unavailable")); } }) : null,
         iconButton("close", t("close"), close)].filter(Boolean));
       for (const old of made.keys()) if (Math.abs(list.indexOf(old) - at) > 1) forget(old);
       let url = isImage(p) ? p.src?.() : "";

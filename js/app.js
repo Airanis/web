@@ -17,6 +17,7 @@ import * as seal from "./seal.js";
 import { sealNow } from "./sealview.js";
 import * as sharing from "./sharing.js";
 import { prefs } from "./prefs.js";
+import { writesWith } from "./viewer.js";
 import { firstRun } from "./localviews.js";
 
 const state = {
@@ -249,6 +250,8 @@ const navCtx = {
     go(`#/new/${encodeURIComponent(conv.id)}`);
   },
 };
+
+writesWith((text) => navCtx.newChat(null, [], null, text));
 
 function showView(title, fn, { back = false } = {}) {
   const body = view(title, { back });

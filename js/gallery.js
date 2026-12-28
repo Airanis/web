@@ -6,7 +6,7 @@ import { h, icon, iconButton, clear, toast, dialog, ago } from "./ui.js";
 import { config, t } from "./config.js";
 import * as api from "./api.js";
 import { saveBlob } from "./files.js";
-import { family, isText, showPages } from "./viewer.js";
+import { family, isText, redoText, showPages } from "./viewer.js";
 
 const SIDE = 360;                          // of a thumbnail, in pixels
 const MAX_IMAGE = 20 * 1024 * 1024;        // heavier: its type only
@@ -248,7 +248,7 @@ const recent = (files) => files.sort((a, b) => (b.at || 0) - (a.at || 0));
 export const fromDocument = (d) => ({ key: `doc:${d.id}`, id: d.id, name: d.name || "", type: d.mime || "", size: d.size || 0, at: d.createdAt || 0,
   load: () => api.blob({ attachment: d.id }) });
 export const fromCreation = (c) => ({ key: `creation:${c.id}`, id: c.id, name: c.filename || c.title || "", type: c.type || "", size: c.size || 0, at: c.createdAt || 0,
-  sub: c.title && c.title !== c.filename ? c.title : "", load: () => api.blob(c) });
+  sub: c.title && c.title !== c.filename ? c.title : "", redo: redoText(c), load: () => api.blob(c) });
 export const fromVault = (v) => ({ key: `vault:${v.id}`, id: v.id, name: v.name || "", type: v.type || "", size: v.size || 0, at: v.at || 0, sub: v.source || "",
   load: () => api.vault.get(v.id) });
 
