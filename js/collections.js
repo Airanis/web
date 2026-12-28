@@ -4,7 +4,7 @@
 
 import { h, icon, iconButton, clear, dialog, toast } from "./ui.js";
 import { t } from "./config.js";
-import { fileView, viewButton, selectButton, each } from "./gallery.js";
+import { fileView, viewButton, selectButton, each, fromCreation } from "./gallery.js";
 import { pick, saveBlob } from "./files.js";
 import { markdown } from "./md.js";
 import * as collect from "./collect.js";
@@ -80,14 +80,17 @@ async function catalogue(holder, group, label, open, go) {
     load: () => collect.file(group, name, i.id), small: () => collect.file(group, name, i.id, true) }));
 
   async function page() {
-    const d = await collect.about(group, name, id), pictures = d.items || [];
+    const d = await collect.about(group, name, id), pictures = d.items || [], made = d.made?.items || [];
     const link = /^https:\/\//.test(d.link || "") ? h("a", { class: "btn", href: d.link, target: "_blank", rel: "noopener noreferrer", text: d.link_label || d.link }) : null;
     const said = h("div", { class: "card md" });
     said.innerHTML = markdown(d.text);
     const again = (r) => { if (r.name === "") go(name); else page().catch((e) => toast(e.message)); };
     const actions = (d.actions || []).map((a) => iconButton(ACTION_ICONS.includes(a.icon) ? a.icon : "more", a.label, () => runNow(group, name, a, again), a.danger ? "danger" : ""));
-    redraw = () => clear(holder).append(title(d.title || id, iconButton("back", t("back"), () => go(name)), ...actions, pictures.length ? eye() : null),
-      said, link && h("p", {}, link), pictures.length && d.items_label ? h("h3", { text: d.items_label }) : null, pictures.length ? fileView(files(pictures)) : null);
+    redraw = () => clear(holder).append(title(d.title || id, iconButton("back", t("back"), () => go(name)), ...actions, pictures.length || made.length ? eye() : null),
+      said, link && h("p", {}, link), pictures.length && d.items_label ? h("h3", { text: d.items_label }) : null, pictures.length ? fileView(files(pictures)) : null,
+      // The person's own, made with it.
+      d.made && (made.length || d.made.empty) ? h("h3", { text: d.made.label || t("creations") }) : null,
+      made.length ? fileView(made.map((c) => ({ ...fromCreation(c), veiled: !shownIn }))) : d.made?.empty ? h("p", { class: "muted", text: d.made.empty }) : null);
     redraw();
   }
 

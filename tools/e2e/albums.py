@@ -92,7 +92,7 @@ def scenario(browser, errors):
 
 
 def fixed(g, shot, paint):
-    read, did, left, titled, sea = [], [], [0], [False], paint("#38c")
+    read, did, left, titled, sea, mine = [], [], [0], [False], paint("#38c"), []
     def answer(r):
         u = urllib.parse.urlparse(r.request.url); q = dict(urllib.parse.parse_qsl(u.query)); what = u.path.rsplit("/", 1)[1]
         if what == "models": return r.fulfill(json={"open": "Second", "items": [{"name": "First", "count": 0}, {"name": "Second", "count": 2}]})
@@ -102,7 +102,7 @@ def fixed(g, shot, paint):
         if what == "show" and titled[0]: return r.fulfill(json={"items": [{"id": "lamp", "caption": "Old Lamp", "section": "Light"}, {"id": "neon", "caption": "Neon", "section": "Light"}, {"id": "sea", "caption": "Sea Style", "section": "Sea"}]})
         if what == "show": return r.fulfill(json={"items": [{"id": "lamp", "caption": "Old Lamp"}, {"id": "sea", "caption": "Sea Style"}]} if q["name"] == "Second" else {"items": [], "message": "None of these yet"})
         if what == "about": return r.fulfill(json={"title": "Old Lamp", "text": "**Words**: lamp <b id=raw>x</b>", "link": "https://example.org/1", "link_label": "Its site", "items": [{"id": f"lamp:{i}", "caption": str(i + 1), **({"text": "An old lamp <i>on</i> a table", "text_label": "Prompt", "note": "Not: rain"} if i == 1 else {})} for i in range(3)],
-            "items_label": "Made with it", "actions": [{"id": "keep:lamp", "label": "Keep", "icon": "pin"}, {"id": "drop:lamp", "label": "Throw away", "button": "Yes", "hint": "Gone for good.", "icon": "delete", "danger": True}]})
+            "items_label": "Made with it", "made": {"label": "Yours", "empty": "None of yours", "items": mine}, "actions": [{"id": "keep:lamp", "label": "Keep", "icon": "pin"}, {"id": "drop:lamp", "label": "Throw away", "button": "Yes", "hint": "Gone for good.", "icon": "delete", "danger": True}]})
         if what == "action": did.append(r.request.post_data_json["action"]); return r.fulfill(json={"message": "Done", **({"name": ""} if did[-1].startswith("drop") else {})})
         read.append(q["id"]); r.fulfill(body=sea, content_type="image/png")
     both = lambda r: r.fulfill(json={"items": [{"group": "frame", "label": "Albums"}, {"group": "models", "label": "Models", "fixed": True}]})
@@ -123,7 +123,7 @@ def fixed(g, shot, paint):
     g.locator(".dialog").get_by_role("button", name="Copy").tap(); expect(g.locator(".dialog")).to_have_count(0); g.keyboard.press("ArrowRight"); expect(g.locator(".image-full")).to_contain_text("3 / 3"); expect(said).to_have_count(0)
     g.keyboard.press("Escape"); expect(g.locator(".image-full")).to_have_count(0)
     # The server's buttons: one runs at once, the other asks first and its picture is no more.
-    expect(g.locator("h3", has_text="Made with it")).to_be_visible(); g.get_by_role("button", name="Keep").tap(); expect(g.locator(".toast")).to_contain_text("Done"); expect(cells).to_have_count(3)
+    expect(g.locator("h3", has_text="Made with it")).to_be_visible(); expect(g.locator("h3", has_text="Yours")).to_be_visible(); expect(g.locator("p.muted", has_text="None of yours")).to_be_visible(); g.get_by_role("button", name="Keep").tap(); expect(g.locator(".toast")).to_contain_text("Done"); expect(cells).to_have_count(3)
     g.get_by_role("button", name="Throw away").tap(); expect(g.locator(".dialog")).to_contain_text("Gone for good."); shot("13-danger"); assert did == ["keep:lamp"], did
     g.get_by_role("button", name="Yes").tap(); expect(cells).to_have_count(2); assert did == ["keep:lamp", "drop:lamp"], did; expect(cells.locator("img")).to_have_count(2)
     g.goto(site + "/#/library/documents"); expect(cells).to_have_count(0); g.go_back(); expect(cells).to_have_count(2); g.wait_for_timeout(200); expect(cells.locator("img")).to_have_count(0)     # hidden again once left
@@ -136,6 +136,11 @@ def fixed(g, shot, paint):
     folds.first.locator("summary").tap(); expect(cells).to_have_count(2); expect(cells.first).to_contain_text("Old Lamp"); shot("16-unfolded")
     cells.first.locator(".cell-open").tap(); expect(g.locator(".card.md strong")).to_have_text("Words"); g.get_by_role("button", name="Back").first.tap(); expect(folds).to_have_count(2); expect(cells).to_have_count(2)
     folds.first.locator("summary").tap(); g.get_by_role("button", name="Refresh").tap(); expect(folds).to_have_count(2); g.wait_for_timeout(300); expect(folds.first).not_to_have_attribute("open", re.compile(".*"))
+    # What the person made with it, last on its page: hidden and shown with the rest, full screen among themselves.
+    mine += [{"id": i, "title": f"{i}.png", "filename": f"{i}.png", "type": "image/png", "size": 9, "attachment": i, "createdAt": 1, "recipe": {"group": "a", "tool": "b", "args": {"lora": "lamp"}}} for i in ("one", "two")]
+    folds.first.locator("summary").tap(); cells.first.locator(".cell-open").tap(); expect(cells).to_have_count(5); expect(g.locator("p.muted", has_text="None of yours")).to_have_count(0)
+    g.wait_for_timeout(200); expect(cells.locator("img")).to_have_count(0); shot("17-made-hidden")
+    eye.tap(); expect(cells.locator("img")).to_have_count(5); shot("18-made"); cells.nth(3).locator(".cell-open").tap(); expect(g.locator(".image-full")).to_contain_text("1 / 2"); g.keyboard.press("Escape"); expect(g.locator(".image-full")).to_have_count(0)
 
 
 def steps(g, c, shot, albums):

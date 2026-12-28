@@ -447,11 +447,13 @@ export function render(root, conv, ctx) {
       messages.push({ role: m.role, content: m.documents ? `${said}\n\n${m.documents}` : said });
     }
     const asked = conv.messages.findLast((m) => m.role === "user");
+    let implied = false;                                 // its pictures are the latest of the conversation, not sent with it
     const own = [];                                        // with a command: the earlier file it works on, by its id
     if (asked?.command) {
       messages.at(-1).content = asked.documents ? `${asked.content}\n\n${asked.documents}` : asked.content;     // never signed: it begins with "/"
       const c = commands.named(asked.content, commands.list() || await commands.load());
       const last = !images.length && !files.length && !asked.documents && c ? commands.latest(c, conv.messages) : null;
+      implied = !!last;
       if (last?.attached) { if (last.attached.image) { images = [last.attached.image]; zone = last.attached.zone; } else files = [last.attached.file]; }
       else if (last && (sharing.isShared(conv) || conv.sharedOwner)) {        // perhaps made for someone else: read through the conversation
         try {
@@ -466,7 +468,7 @@ export function render(root, conv, ctx) {
       capture: false, conversation: conv.id, project: conv.projectId || "", assistant: "" };
     if (o.explicit) body.memory = "explicit";
     if (o.only) { body.routing = false; body.only_tools = true; }
-    if (asked?.command) Object.assign(body, { command: asked.command, creations: own });
+    if (asked?.command) Object.assign(body, { command: asked.command, creations: own, implied });
     const shown = !images.length && !asked?.command ? live.pictures(conv) : [];      // of the camera or the screen: this answer only, never kept
     if (shown.length) { images = shown; body.live = live.showing(conv); }
     if (images.length) body.images = images;
