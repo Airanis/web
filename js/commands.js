@@ -19,6 +19,13 @@ export async function load() {
   return known.list;
 }
 
+/** Whether a tool of the server can change a part of a picture only. An older server does not say it: then no. */
+export function changesPart() {
+  if (config.local) return false;
+  if (!known) { load(); return true; }
+  return !known.list.length || known.list.some((c) => c.zone);          // none known: a profile without commands
+}
+
 /** "/name …" -> its command, or null (then it is an ordinary message). */
 export function named(text, all) {
   const m = /^\s*\/([^\s/]+)(?=\s|$)/.exec(text);
@@ -41,6 +48,8 @@ const kindOf = (type) => /^image\//.test(type || "") ? "image" : /^audio\//.test
 const kinds = (c) => (c.needs?.length ? c.needs : c.takes || []);
 
 export function remember(message, attached) { if (attached.length) sent.set(message, attached); }
+/** The files sent with [message] from this page (File objects): once it is reloaded, only their names are left. */
+export function given(message) { return (sent.get(message) || []).map((a) => a.raw).filter(Boolean); }
 
 /** The latest file of [messages] this command can work on: {name, creation} or {name, attached}; null when there is none. */
 export function latest(c, messages) {

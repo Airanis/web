@@ -1,6 +1,7 @@
 // The chat: a conversation kept in the store (kind "conversation", the same documents as the Android app), answers
 // streamed from the harness, the widgets and tool calls under each answer.
 
+import { highlight } from "./zone.js";
 import { h, icon, iconButton, clear, toast, uuid, dialog } from "./ui.js";
 import { config, t, local } from "./config.js";
 import { profile } from "./auth.js";
@@ -10,12 +11,29 @@ import { widget } from "./widgets.js";
 import { attachment, pick, whole } from "./files.js";
 import { choose, whereFrom } from "./gallery.js";
 import { prefs, location } from "./prefs.js";
+import * as seal from "./seal.js";
 import * as sentView from "./sent.js";
+import { memoryOf } from "./assistants.js";
 import * as sharing from "./sharing.js";
 import * as commands from "./commands.js";
+import * as mentions from "./mentions.js";
+import { thumb } from "./thumbs.js";
+import { family, opens } from "./viewer.js";
+import * as live from "./live.js";
+import * as a11y from "./a11y.js";
 
 const REFRESH_MS = 8000;             // a shared conversation on screen: how often what the others wrote is looked for
 const open = new WeakMap();          // conversation on screen -> {busy(), redraw()}
+
+const urls = new WeakMap();          // picture sent from this page -> its address
+/** A file sent with a message: the picture itself, or its name; a touch opens it when this page still has it. */
+function sentFile(name, file) {
+  const page = file && { name, type: file.type, load: async () => file };
+  if (!page || !family(page)) return h("span", { class: "chip small", text: name });
+  if (!file.type.startsWith("image/")) return opens(h("button", { class: "chip small", text: name }), page);
+  if (!urls.has(file)) urls.set(file, URL.createObjectURL(file));
+  return opens(h("button", { class: "sent-image", title: t("enlarge"), "aria-label": name }, h("img", { src: urls.get(file), alt: name })), { ...page, src: () => urls.get(file) });
+}
 
 /** An answer is being written in it. */
 export function busy(conv) { return !!open.get(conv)?.busy(); }
@@ -51,6 +69,7 @@ export function branch(conv, i) {
     if (m.creations && (conv.sharedOwner || sharing.isShared(conv))) m.creations = m.creations.map((k) => k.sharedIn ? k : { ...k, sharedIn: { owner: conv.sharedOwner || sharing.shared.me, id: conv.id } });
   }
   if (conv.miniapp && !conv.sharedOwner) c.miniapp = conv.miniapp;
+  if (conv.assistant) c.assistant = conv.assistant;
   return c;
 }
 
@@ -60,17 +79,24 @@ function turnOptions(conv, projects) {
   const chain = [];
   for (let x = p; x && !chain.includes(x); x = x.parentId ? projects.get(x.parentId) : null) chain.unshift(x);
   const about = conv.miniapp || null;
-  const instructions = [chain.map((x) => x.instructions).filter(Boolean).join("\n\n"), about?.context || ""].filter(Boolean).join("\n\n");
+  const instructions = [chain.map((x) => x.instructions).filter(Boolean).join("\n\n"), conv.assistant?.instructions || "", about?.context || ""].filter(Boolean).join("\n\n");
   // "only": the mini-app's tool groups and no others (no routing, nothing added by the words of the message).
   const only = !!about?.only && !!about?.tools?.length;
-  const tools = only ? [...about.tools] : [...new Set([...(p?.tools || []), ...(about?.tools || [])])];
+  const tools = only ? [...about.tools] : [...new Set([...(p?.tools || []), ...(conv.assistant?.tools || []), ...(about?.tools || [])])];
   // Shared: what I told my assistant elsewhere never comes up in front of the others, nor is this remembered as mine.
   // A project of mine keeps its own memory, which is about the project.
-  const memories = conv.sharedOwner ? [] : p ? [p.memory || `p-${p.id}`] : sharing.isShared(conv) ? [] : [config.memoryName];
+  const memories = conv.sharedOwner ? [] : p ? [p.memory || `p-${p.id}`] : sharing.isShared(conv) ? [] : [memoryOf(conv.assistant) || config.memoryName];
   const mine = prefs();
   return { instructions: [mine.instructions.trim(), instructions].filter(Boolean).join("\n\n"), tools, memories,
     think: p ? !!p.think : mine.think, explicit: about?.memory === "explicit", model: mine.model, only };
 }
+
+let onScreen = null;
+/** Attaches [file] to the message being written, if a conversation is on screen. */
+export function attach(file) { return !!onScreen?.root.isConnected && (onScreen.add([file]), true); }
+
+/** The memories a conversation reads, and may have been written to from it. */
+export const memoriesOf = (conv, projects) => turnOptions(conv, projects).memories;
 
 /**
  * Draws [conv] in [root]. ctx: {projects: Map, save(conv), changed(conv), prompt: text to put in the field,
@@ -97,8 +123,13 @@ export function render(root, conv, ctx) {
     const from = config.local ? "device" : await whereFrom();          // without a server: no library here
     if (from) add(from === "device" ? await pick() : await choose(from));
   });
-  const composer = h("div", { class: "composer-wrap" }, chipsEl, commandsEl, commandEl, namesEl, inviteEl, h("div", { class: "composer" }, attachBtn, field, sendBtn));
-  const home = h("div", { class: "home" }, h("h2", { text: local(config.welcome) || config.name }),
+  const liveEl = h("div", { class: "live-place" });                       // the camera or the screen shown while talking (live.js)
+  const liveBtn = live.possible() && !conv.miniapp?.responder ? iconButton("eye", t("live"), () => live.open({ conv, place: liveEl, say })) : null;
+  const composer = h("div", { class: "composer-wrap" }, liveEl, chipsEl, commandsEl, commandEl, namesEl, inviteEl, h("div", { class: "composer" }, attachBtn, liveBtn, field, sendBtn));
+  const home = h("div", { class: "home" }, h("h2", { text: conv.assistant?.name || local(config.welcome) || config.name }),
+    conv.assistant?.description ? h("p", { class: "muted", text: conv.assistant.description }) : null,
+    conv.assistant?.starters?.length ? h("div", { class: "chips starters" }, conv.assistant.starters.map((s) =>
+      h("button", { class: "chip", text: s, onclick: () => { field.value = s; fit(); field.focus(); } }))) : null,
     conv.projectId && ctx.projects.get(conv.projectId) ? h("p", { class: "muted", text: t("in_project", { name: ctx.projects.get(conv.projectId).name }) }) : null);
   const aboutBar = h("div", { class: "about-bar" });
   root.append(h("div", { class: "chat", style: { height: "100%", display: "flex", flexDirection: "column" } },
@@ -108,20 +139,31 @@ export function render(root, conv, ctx) {
   function drawPending() {
     clear(chipsEl);
     chipsEl.hidden = !pending.length;
-    pending.forEach((a, i) => chipsEl.append(h("span", { class: "chip attachment" }, a.name,
+    field.placeholder = t(pending.some((a) => a.zone) ? "zone_say" : "message");
+    pending.forEach((a, i) => chipsEl.append(h("span", { class: "chip attachment" },
+      a.image && a.raw && commands.changesPart() ? h("button", { class: "part", title: t("zone_title"), "aria-label": `${t("zone_title")}: ${a.name}`, onclick: () => ofPart(a) }, h("img", { src: `data:image/jpeg;base64,${a.zone?.view || a.image}`, alt: "" }), icon("brush")) : null, a.name,
       h("button", { class: "x", title: t("delete"), "aria-label": t("delete"), text: "×", onclick: () => { pending.splice(i, 1); drawPending(); fit(); } }))));
     if (!commandEl.hidden) suggestCommands();
+  }
+
+  /** The part of a picture not sent yet that should change. */
+  async function ofPart(a) {
+    const f = await highlight(`data:image/jpeg;base64,${a.image}`, a.name);
+    if (f && pending.includes(a)) { pending.splice(pending.indexOf(a), 1); await add([f]); }
   }
 
   async function add(list) {
     for (const f of list) {
       const busy = { name: `${f.name}…` };
       pending.push(busy); drawPending();
-      try { Object.assign(busy, await attachment(f), { name: f.name, raw: f }); }
+      if (f.zone) pending = pending.filter((a) => !a.zone);       // one part at a time
+      try { Object.assign(busy, f.zone ? { image: f.zone.image, zone: f.zone } : await attachment(f), { name: f.name, raw: f }); }
       catch (e) { pending.splice(pending.indexOf(busy), 1); toast(t("file_failed", { name: f.name })); }
       drawPending(); fit();
+      if (f.zone) field.focus();
     }
   }
+  onScreen = { root, add };
 
   root.addEventListener("dragover", (e) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); });
   root.addEventListener("drop", (e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); add([...e.dataTransfer.files]); } });
@@ -158,6 +200,7 @@ export function render(root, conv, ctx) {
   /** "/" and the first letters: the commands; once one is written, what it expects and the file it will work on. */
   function suggestCommands() {
     const before = field.value.slice(0, field.selectionStart);
+    if (suggestThings(before)) return;
     const all = config.local || !/^\s*\//.test(field.value) ? [] : commands.list();
     if (!all) commands.load().then(() => { if (root.isConnected) suggestCommands(); });
     const found = commands.matching(before, all || []) || [];
@@ -172,10 +215,40 @@ export function render(root, conv, ctx) {
     clear(commandEl);
     if (!commandEl.hidden) commandEl.append(...expected(c));
   }
+  /** "#word:" and the first letters: what a tool server lets a message name (mentions.js). True: something is offered. */
+  function suggestThings(before) {
+    const typed = config.local ? null : mentions.typed(before);
+    if (!typed) return false;
+    const got = mentions.of(typed.word);
+    if (!got) { mentions.load(typed.word).then(() => { if (root.isConnected) suggestCommands(); }); return false; }
+    const found = mentions.offered(typed.letters, got).slice(0, 30);
+    if (!found.length && !(got.help && !typed.letters)) return false;
+    chosen = 0;
+    clear(commandsEl);
+    commandsEl.hidden = false; commandEl.hidden = true;
+    if (got.help) commandsEl.append(h("div", { class: "commands-help", role: "presentation", text: got.help }));
+    found.forEach((x, i) => commandsEl.append(h("button", { class: "command thing", role: "option", id: `command-${i}`, tabindex: -1, onclick: () => {
+      const start = field.value.slice(0, typed.at), after = field.value.slice(before.length).trimStart();
+      const said = mentions.written(typed.word, x, start + after, start);
+      field.value = start + said + after;
+      field.focus();
+      field.setSelectionRange((start + said).length, (start + said).length);
+      suggestCommands(); fit();
+    } }, thumbnail(x), h("span", { class: "thing-said" }, h("strong", { text: x.title || x.text }), x.detail ? h("span", { class: "muted", text: x.detail }) : null))));
+    mark();
+    return true;
+  }
+  /** Its picture, or its first letter: one with none, or that does not come. */
+  function thumbnail(x) {
+    const el = h("span", { class: "thumb", "aria-hidden": "true", text: [...(x.title || x.text)][0]?.toUpperCase() || "" });
+    if (x.image) thumb(x.image).then((src) => { if (src) el.replaceChildren(h("img", { src, alt: "" })); });
+    return el;
+  }
+  const lines = () => [...commandsEl.querySelectorAll(".command")];
   function mark() {
-    [...commandsEl.children].forEach((el, i) => { el.classList.toggle("on", i === chosen); el.setAttribute("aria-selected", i === chosen); });
-    if (commandsEl.hidden) field.removeAttribute("aria-activedescendant");
-    else { field.setAttribute("aria-activedescendant", `command-${chosen}`); commandsEl.children[chosen]?.scrollIntoView({ block: "nearest" }); }
+    lines().forEach((el, i) => { el.classList.toggle("on", i === chosen); el.setAttribute("aria-selected", i === chosen); });
+    if (commandsEl.hidden || !lines().length) field.removeAttribute("aria-activedescendant");
+    else { field.setAttribute("aria-activedescendant", `command-${chosen}`); (chosen ? lines()[chosen] : commandsEl.firstChild)?.scrollIntoView({ block: "nearest" }); }
   }
   function pickCommand(c) {
     const after = field.value.slice(field.selectionStart).trimStart();
@@ -199,15 +272,16 @@ export function render(root, conv, ctx) {
   }
   for (const kind of ["input", "click"]) field.addEventListener(kind, suggestCommands);
   field.addEventListener("keydown", (e) => {
-    if (!commandsEl.hidden && !e.isComposing) {
+    if (!commandsEl.hidden && !e.isComposing && lines().length) {
       const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-      if (step) { e.preventDefault(); chosen = (chosen + step + commandsEl.children.length) % commandsEl.children.length; mark(); return; }
+      if (step) { e.preventDefault(); chosen = (chosen + step + lines().length) % lines().length; mark(); return; }
       if (e.key === "Escape") { e.preventDefault(); commandsEl.hidden = true; mark(); return; }
-      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) { e.preventDefault(); commandsEl.children[chosen]?.click(); return; }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) { e.preventDefault(); lines()[chosen]?.click(); return; }
     }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && window.matchMedia("(pointer: fine)").matches) { e.preventDefault(); if (!controller) send(); }
   });
   if (ctx.prompt) field.value = ctx.prompt;
+  if (ctx.files?.length) add(ctx.files.splice(0));       // from the library, a creation, the vault: attached, not sent
   fit();
 
   const atBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
@@ -233,7 +307,7 @@ export function render(root, conv, ctx) {
   function messageView(m, i) {
     const by = m.role === "user" ? author(m) : null;
     if (m.role === "user") return h("div", { class: `msg user ${by && !by.me ? "other" : ""}` }, by && !by.me ? h("div", { class: "msg-author", text: by.name }) : null, m.content,
-      m.files?.length ? h("div", { class: "msg-files" }, m.files.map((n) => h("span", { class: "chip small", text: n }))) : null);
+      m.files?.length ? h("div", { class: "msg-files" }, m.files.map((n) => sentFile(n, commands.given(m).find((f) => f.name === n)))) : null);
     const el = h("div", { class: `msg assistant ${m.failed ? "failed" : ""}` });
     fill(el, m, i);
     return el;
@@ -246,7 +320,12 @@ export function render(root, conv, ctx) {
     if (m.widgets?.length) el.append(h("div", { class: "widgets" }, m.widgets.map((w) => widget(w, {
       prompt: (p) => { field.value = p; fit(); field.focus(); }, // Written by several people: a page (it calls tools) would open with the rights of whoever touches it.
       open: sharing.isShared(conv) ? null : (spec) => ctx.openPage?.(spec) }))));
-    if (m.creations?.length) el.append(widget({ type: "file", title: "", data: { items: sharing.isShared(conv) || conv.sharedOwner ? m.creations.map((k) => ({ ...k, sharedIn: { owner: conv.sharedOwner || sharing.shared.me, id: conv.id } })) : m.creations } }));
+    if (m.creations?.length) el.append(widget({ type: "file", title: "", data: { items: sharing.isShared(conv) || conv.sharedOwner ? m.creations.map((k) => ({ ...k, sharedIn: { owner: conv.sharedOwner || sharing.shared.me, id: conv.id } })) : m.creations } },
+      // One picture of a series kept: the others leave the answer, not the Creations.
+      m.live || controller || conv.sharedOwner || sharing.isShared(conv) ? {} : { keep: (k) => {
+        m.creations = m.creations.filter((x) => x.series?.id !== k.series.id || x.id === k.id).map((x) => x.id === k.id ? { ...x, series: undefined } : x);
+        conv.updatedAt = Date.now(); ctx.save(conv); fill(el, m, i); toast(t("series_kept"));
+      } }));
     if (m.tools?.length) el.append(h("details", { class: "tools" }, h("summary", { text: t("tools_used", { n: m.tools.length }) }),
       m.tools.map((c) => h("div", {}, h("strong", { text: `${c.label || c.group}${c.tool ? " · " + c.tool : ""}${c.ok === false ? " ✗" : ""}` }),
         c.arguments ? h("pre", { text: c.arguments }) : null, c.result ? h("pre", { text: c.result }) : null))));
@@ -299,10 +378,24 @@ export function render(root, conv, ctx) {
     return root.isConnected;
   }
 
+  /** A question said aloud (live.js), sent like a written one; what was being written stays. Gives the answer's text. */
+  async function say(text) {
+    if (controller || inviting) return "";
+    const draft = field.value;
+    field.value = text;
+    const before = conv.messages.length;
+    spoken = true;
+    try { await send(); } finally { spoken = false; }
+    if (draft && !field.value) { field.value = draft; fit(); }
+    const last = conv.messages.length > before ? conv.messages.at(-1) : null;
+    return last?.role === "assistant" ? last.content : "";
+  }
+  let spoken = false;
+
   async function send() {
     const text = field.value.trim();
     if (pending.some((a) => a.name.endsWith("…"))) return;      // a file is still being read: it would be left out
-    const ready = [...pending];
+    const ready = [...pending].sort((a, b) => !!a.zone - !!b.zone);       // the part is that of the last picture
     if ((!text && !ready.length) || inviting) return;
     const command = config.local || !text.startsWith("/") ? null : commands.named(text, commands.list() || await commands.load());
     if (command?.confirm && await dialog({ title: `/${command.name}`, body: h("p", { text: t("command_confirm", { what: command.title }) }), buttons: [
@@ -334,16 +427,19 @@ export function render(root, conv, ctx) {
     draw();
     if (command) {
       const given = ready.filter((a) => !a.image && a.raw && a.raw.size <= 20 * 1024 * 1024);
-      return answer(ready.map((a) => a.image).filter(Boolean), await Promise.all(given.map((a) => whole(a.raw))));
+      return answer(ready.map((a) => a.image).filter(Boolean), await Promise.all(given.map((a) => whole(a.raw))), ready.at(-1)?.zone);
     }
     if (forSomeone) { conv.updatedAt = Date.now(); ctx.save(conv); ctx.changed?.(conv); return; }     // "@Noémie …": for her, not for the assistant
-    await answer(ready.map((a) => a.image).filter(Boolean), ready.flatMap((a) => [a.file, a.original]).filter(Boolean));
+    await answer(ready.map((a) => a.image).filter(Boolean), ready.flatMap((a) => [a.file, a.original]).filter(Boolean), ready.at(-1)?.zone);
   }
 
-  async function answer(images = [], files = []) {
+  async function answer(images = [], files = [], zone = null) {
     const o = turnOptions(conv, ctx.projects);
     const messages = [];
-    if (o.instructions) messages.push({ role: "system", content: o.instructions });
+    // What the person sealed and chose to join (seal.js): never in front of the others of a shared conversation.
+    const joined = conv.sharedOwner || sharing.isShared(conv) ? "" : await seal.shared();
+    const system = [o.instructions, joined && `${t("seal_joined")}\n${joined}`].filter(Boolean).join("\n\n");
+    if (system) messages.push({ role: "system", content: system });
     // Several people wrote: the model is told who says what.
     const several = new Set(conv.messages.filter((m) => m.role === "user").map((m) => author(m)?.id)).size > 1;
     for (const m of conv.messages) if (!m.failed) {
@@ -351,12 +447,14 @@ export function render(root, conv, ctx) {
       messages.push({ role: m.role, content: m.documents ? `${said}\n\n${m.documents}` : said });
     }
     const asked = conv.messages.findLast((m) => m.role === "user");
+    let implied = false;                                 // its pictures are the latest of the conversation, not sent with it
     const own = [];                                        // with a command: the earlier file it works on, by its id
     if (asked?.command) {
       messages.at(-1).content = asked.documents ? `${asked.content}\n\n${asked.documents}` : asked.content;     // never signed: it begins with "/"
       const c = commands.named(asked.content, commands.list() || await commands.load());
       const last = !images.length && !files.length && !asked.documents && c ? commands.latest(c, conv.messages) : null;
-      if (last?.attached) { if (last.attached.image) images = [last.attached.image]; else files = [last.attached.file]; }
+      implied = !!last;
+      if (last?.attached) { if (last.attached.image) { images = [last.attached.image]; zone = last.attached.zone; } else files = [last.attached.file]; }
       else if (last && (sharing.isShared(conv) || conv.sharedOwner)) {        // perhaps made for someone else: read through the conversation
         try {
           const k = last.creation;
@@ -370,8 +468,11 @@ export function render(root, conv, ctx) {
       capture: false, conversation: conv.id, project: conv.projectId || "", assistant: "" };
     if (o.explicit) body.memory = "explicit";
     if (o.only) { body.routing = false; body.only_tools = true; }
-    if (asked?.command) Object.assign(body, { command: asked.command, creations: own });
+    if (asked?.command) Object.assign(body, { command: asked.command, creations: own, implied });
+    const shown = !images.length && !asked?.command ? live.pictures(conv) : [];      // of the camera or the screen: this answer only, never kept
+    if (shown.length) { images = shown; body.live = live.showing(conv); }
     if (images.length) body.images = images;
+    if (zone && images.length) body.zone = { mask: zone.mask, view: zone.view };
     if (files.length) body.files = files;
     const where = await location();
     if (where) body.location = where;
@@ -429,6 +530,8 @@ export function render(root, conv, ctx) {
     fill(el, m, index);
     fit();
     ctx.changed?.(conv);
+    if (!live.showing(conv)) a11y.say(live.plain(m.content));
+    if (!spoken) live.answered(conv, m.failed ? "" : m.content);
   }
 
   open.set(conv, { busy: () => !!controller, redraw: () => { const at = scroller.scrollTop, stick = atBottom(); draw(); if (!stick) scroller.scrollTop = at; } });

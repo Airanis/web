@@ -11,6 +11,8 @@ import * as api from "./api.js";
 import { localWidget } from "./local.js";
 import { widget } from "./widgets.js";
 
+const MAX_FILES = 5;      // of one action, as many as the harness takes
+
 const HOUR = 3600e3, DAY = 24 * HOUR;
 
 /** A tab, block or action with "profiles" shows only to them (admin includes user); the harness still decides. */
@@ -185,12 +187,13 @@ export function render(root, { id, title, cfg, parentChat = null, appId = "" }, 
     if (generate && !blocks.length) page.append(h("div", { class: "card" }, composing ? h("span", { class: "spinner" }) : null, " ",
       composeFailed && !composing ? t("compose_failed") : t("composing")));
     const acts = (tab?.actions || cfg.actions || []).filter((a) => (String(a.tool || "").includes(".") || a.prompt) && forMe(a));
-    if (acts.length) page.append(h("div", { class: "chips", style: { marginBottom: "6px" } },
-      acts.map((a) => h("button", { class: "chip", text: a.label || a.tool, onclick: () => action(a) }))));
+    const ids = new Set(shown().map((b) => b.id));
+    showActions(page, acts.filter((a) => !ids.has(a.under)));
     for (const b of shown()) {
       if (b.title) page.append(h("div", { class: "section-title" }, h("h2", { text: fill(b.title) }),
         !b.search && !local(b) ? iconButton("refresh", t("refresh"), () => refresh([b]), "small") : null));
       if (b.search) page.append(searchField(b));
+      showActions(page, acts.filter((a) => a.under && a.under === b.id));
       const holder = h("div", {});
       holders.set(b.id, holder);
       page.append(holder);
@@ -282,6 +285,18 @@ export function render(root, { id, title, cfg, parentChat = null, appId = "" }, 
     if (tabs.length) select(tabs.find((x) => x.id === kept._tab) || tabs[0], false); else { tab = null; build(); }
     refresh(shown().filter((b) => callable(b) && !night(b)));
     syncNight();
+  }
+
+  /** Buttons of actions: those with a drawing ("iconPath") on lines (one by "row"), the others as chips. */
+  function showActions(page, acts) {
+    const drawn = acts.filter((a) => /^[Mm][\d\s.,a-zA-Z-]+$/.test(a.iconPath || ""));
+    for (const word of new Set(drawn.map((a) => a.row || ""))) {
+      page.append(h("div", { class: "row actions" }, word ? h("span", { class: "muted", text: fill(word) }) : null,
+        drawn.filter((a) => (a.row || "") === word).map((a) => iconButton(a.iconPath, a.label || a.tool, () => action(a), "filled"))));
+    }
+    const plain = acts.filter((a) => !drawn.includes(a));
+    if (plain.length) page.append(h("div", { class: "chips", style: { marginBottom: "6px" } },
+      plain.map((a) => h("button", { class: "chip", text: a.label || a.tool, onclick: () => action(a) }))));
   }
 
   function searchField(b) {
@@ -405,7 +420,7 @@ export function render(root, { id, title, cfg, parentChat = null, appId = "" }, 
     const fields = (a.fields || []).filter((f) => f.param);
     const inputs = fields.map((f) => ({ f, ...fieldInput(f) }));
     const types = String(a.file || "").split(",").map((x) => x.trim()).filter(Boolean);
-    const file = a.file !== undefined ? h("input", { class: "field", type: "file", accept: types.join(",") || undefined }) : null;
+    const file = a.file !== undefined ? h("input", { class: "field", type: "file", accept: types.join(",") || undefined, multiple: a.several ? true : undefined }) : null;
     let args = { ...(a.args || {}) };
     if (inputs.length || file) {
       const body = h("div", {}, inputs.map(({ f, el }) => h("div", { class: "form-field" }, h("label", { text: f.label || f.param }), el)),
@@ -428,8 +443,9 @@ export function render(root, { id, title, cfg, parentChat = null, appId = "" }, 
     }
     let files = null;
     if (file?.files?.length) {
-      const f = file.files[0];
-      files = [{ name: f.name, type: f.type || "", data: base64(await f.arrayBuffer()) }];
+      if (file.files.length > MAX_FILES) toast(t("too_many_files", { n: MAX_FILES }));
+      files = await Promise.all([...file.files].slice(0, a.several ? MAX_FILES : 1)
+        .map(async (f) => ({ name: f.name, type: f.type || "", data: base64(await f.arrayBuffer()) })));
     }
     const waiting = h("div", { class: "row" }, h("span", { class: "spinner" }), t("working"));
     const pending = a.quiet ? null : dialog({ title: a.label || "", body: waiting });      // quiet: a mark the page itself shows

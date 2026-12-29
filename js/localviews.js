@@ -54,6 +54,17 @@ export async function localSettings(holder) {
     field(t("local_api_url"), url), field(t("model"), model), field(t("local_api_key"), key, t("local_key_hint")), state));
   showState();
 
+  // The computer app may ask this computer itself whether an Ollama runs on it: nothing leaves the machine.
+  if (config.desktop && !s.url) {
+    const found = await fetch("http://127.0.0.1:11434/v1/models", { signal: AbortSignal.timeout(2000) }).then((r) => r.json()).then((j) => (j.data || []).map((m) => m.id).filter((m) => m && !/embed|bge|minilm/i.test(m))).catch(() => []);
+    if (found.length && !url.value) state.after(h("div", { class: "ollama" }, h("p", { text: t("local_ollama_found") }), h("div", { class: "chips" }, found.slice(0, 12).map((m) =>
+      h("button", { class: "chip", text: m, onclick: async (e) => {
+        url.value = "http://127.0.0.1:11434/v1"; model.value = m;
+        await harness.set("api.url", url.value); await harness.set("api.model", m);
+        e.target.closest(".ollama").remove(); toast(t("saved")); showState();
+      } })))));
+  }
+
   // Privacy
   holder.append(section(t("local_privacy")), h("div", { class: "card" },
     checkbox(t("local_anonymize"), s.anonymize, async (v, box) => {

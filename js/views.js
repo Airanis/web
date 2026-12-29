@@ -1,18 +1,25 @@
 // The screens beside the chat, as in the Android app: projects, library (documents, creations, vault), tasks, notes,
 // calendar, settings and usage. Every list is the store's (the same documents as on the phone).
 
+import * as a11y from "./a11y.js";
 import { h, icon, iconButton, clear, toast, dialog, ago, uuid } from "./ui.js";
-import { config, t } from "./config.js";
+import { config, t, LANGUAGES } from "./config.js";
 import * as auth from "./auth.js";
 import * as api from "./api.js";
 import { pick, textOf, passages, saveBlob } from "./files.js";
-import { fileView, viewButton, fromDocument, fromCreation, fromVault, forgetVault } from "./gallery.js";
+import { fileView, viewButton, selectButton, each, asFiles, discreetly, fromDocument, fromCreation, fromVault, forgetVault } from "./gallery.js";
+import { groups as collectionGroups, bulkAdd } from "./collect.js";
+import { collections } from "./collections.js";
 import { prefs, setPref } from "./prefs.js";
 import * as push from "./push.js";
+import { notificationsCard } from "./devices.js";
+import * as seal from "./seal.js";
+import { sealedView, sealNow } from "./sealview.js";
 import * as sharing from "./sharing.js";
 import { localSettings } from "./localviews.js";
 import { importCard, connectionsCard } from "./connections.js";
 import { serverSettings } from "./server.js";
+import { backupCard } from "./backup.js";
 
 // Small pieces -----------------------------------------------------------------------------------------------------------
 
@@ -96,7 +103,7 @@ export async function project(body, nav, id) {
   }
   const lib = h("div");
   p.append(lib);
-  documents(lib, x.id, x.memory || `p-${x.id}`);
+  documents(lib, x.id, x.memory || `p-${x.id}`, nav);
 }
 
 async function editProject(nav, x) {
@@ -138,46 +145,102 @@ async function editProject(nav, x) {
 
 export function library(body, nav, tab = "documents") {
   const p = page(body);
-  const tabs = [["documents", t("documents")], ["creations", t("creations")], ["vault", t("vault")]];
-  p.append(h("div", { class: "chips", style: { marginBottom: "12px" } }, tabs.map(([k, label]) =>
-    h("button", { class: `chip ${k === tab ? "on" : ""}`, text: label, onclick: () => nav.go(`#/library/${k}`) }))));
-  const holder = h("div");
-  p.append(holder);
-  if (tab === "creations") creations(holder);
-  else if (tab === "vault") vaultView(holder);
-  else documents(holder, null, config.memoryName);
+  let holder = h("div");
+  const tabs = [["documents", t("documents")], ["creations", t("creations")], ["vault", t("vault")], ...(seal.offered() ? [["sealed", t("sealed")]] : [])];
+  const chip = ([k, label]) => h("button", { class: `chip ${k === tab || tab.startsWith(`${k}/`) ? "on" : ""}`, text: label, onclick: () => nav.go(`#/library/${k}`) });
+  const chips = h("div", { class: "chips" }, tabs.map(chip));
+  // What the open tab shows, asked of the server again: in a new place, so that an answer still on its way is not added to it.
+  const refresh = iconButton("refresh", t("refresh"), () => { const next = h("div"); holder.replaceWith(next); holder = next; show(); }, "small");
+  p.append(h("div", { class: "tabs-row" }, chips, refresh), holder);
+  // One more tab per tool server that keeps collections of pictures: "in.<group>", then "/<name>" of the one open.
+  const known = collectionGroups();
+  known.then((all) => chips.append(...all.map((g) => chip([`in.${g.group}`, g.label]))));
+  show();
+
+  function show() {
+    if (tab.startsWith("in.")) {
+      const [group, ...rest] = tab.slice(3).split("/"), here = holder;
+      known.then((all) => {
+        const g = all.find((x) => x.group === group);
+        if (g) collections(here, group, g.label, rest.join("/"), (name, id) => nav.go(`#/library/in.${group}${name ? `/${encodeURIComponent(name)}${id ? `/${encodeURIComponent(id)}` : ""}` : ""}`), g.fixed);
+        else here.append(empty(t("unavailable")));
+      });
+      return;
+    }
+    if (tab === "creations") creations(holder, nav);
+    else if (tab === "vault") vaultView(holder, nav);
+    else if (tab === "sealed" && seal.offered()) sealedView(holder, nav);
+    else documents(holder, null, config.memoryName, nav);
+  }
 }
 
 const downloadButton = (f) => iconButton("download", t("download"), async () => { try { saveBlob(await f.load(), f.name); } catch (e) { toast(e.message); } }, "small");
 
-async function documents(holder, projectId, memory) {
+/** What several files can go through: attached to a new chat, shared with another app, downloaded, then [more]. */
+function bulk(nav, projectId, ...more) {
+  const probe = new File(["x"], "x.png", { type: "image/png" });
+  return [
+    { icon: "attach", label: t("attach_new_chat"), run: async (files) => {
+      const out = await asFiles(files);
+      if (!out.length) return false;
+      if (files[0].key.startsWith("vault:")) toast(t("vault_attach_hint"));
+      nav.newChat(projectId, out);
+    } },
+    navigator.canShare?.({ files: [probe] }) ? { icon: "share", label: t("send_to_app"), run: async (files) => {
+      const out = await asFiles(files);
+      if (!out.length) return false;
+      if (!navigator.canShare({ files: out })) { toast(t("share_refused")); return false; }
+      try { await navigator.share({ files: out }); } catch (e) { if (e.name !== "AbortError") toast(t("share_refused")); return false; }
+    } } : null,
+    { icon: "download", label: t("download"), run: async (files) => {
+      // One at a time, with a pause: a browser drops downloads that start together.
+      await each(files, async (f) => { saveBlob(await f.load(), f.name); await new Promise((r) => setTimeout(r, 300)); });
+    } },
+    bulkAdd(), ...more].filter(Boolean);
+}
+const bulkToVault = (idOf) => ({ icon: "lock", label: t("to_vault"), run: async (files) => { if ((await each(files, (f) => api.vault.fromAttachment(idOf(f)))).length) toast(t("in_vault")); } });
+/** [remove](file) deletes one; [after](keys gone) redraws. */
+const bulkDelete = (remove, after) => ({ icon: "delete", label: t("delete"), danger: true, run: async (files) => {
+  const names = files.slice(0, 5).map((f) => f.name).join(", ") + (files.length > 5 ? "…" : "");
+  if (!await confirm(t("delete_n", { n: files.length }), names)) return false;
+  after(new Set((await each(files, remove)).map((f) => f.key)));
+} });
+
+export async function eraseDocument(d, memory) {
+  await api.indexPassages(d.memory || memory, `doc-${d.id}`, []).catch(() => {});
+  await api.removeAttachment(d.id).catch(() => {});
+  await api.remove("library", d.id);
+}
+
+/** The documents of one place: the account's, a project's, or those of an assistant kept apart. */
+export async function documents(holder, projectId, memory, nav, assistantId = null) {
   clear(holder).append(section(t("library"), iconButton("plus", t("add_documents"), () => add())), spinner());
   let docs = [];
   const draw = () => {
-    clear(holder).append(section(t("library"), viewButton(draw), iconButton("plus", t("add_documents"), () => add())));
-    holder.append(h("p", { class: "intro", text: t("library_hint") }));
-    if (!docs.length) { holder.append(empty(t("no_documents"))); return; }
-    holder.append(fileView(docs.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map((d) => {
+    const view = docs.length ? list() : null;
+    clear(holder).append(section(t("library"), view && selectButton(view), viewButton(draw), iconButton("plus", t("add_documents"), () => add())));
+    holder.append(h("p", { class: "intro", text: t("library_hint") }), view || empty(t("no_documents")));
+  };
+  const erase = (d) => eraseDocument(d, memory);
+  const list = () => fileView(docs.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map((d) => {
       const f = fromDocument(d);
       return { ...f, sub: t("n_passages", { n: d.passages || 0 }), actions: [downloadButton(f),
+        seal.offered() && !d.projectId && !d.assistantId ? iconButton("lock", `${t("seal_do")} ${d.name}`, async () => {
+          if (await sealNow(d.name, () => seal.sealDocument(d, memory, () => erase(d)))) { docs = docs.filter((x) => x.id !== d.id); draw(); }
+        }, "small") : null,
         iconButton("delete", t("delete"), async () => {
           if (!await confirm(t("delete_document"), d.name)) return;
-          try {
-            await api.indexPassages(d.memory || memory, `doc-${d.id}`, []).catch(() => {});
-            await api.removeAttachment(d.id).catch(() => {});
-            await api.remove("library", d.id);
-            docs = docs.filter((x) => x.id !== d.id); draw();
-          } catch (e) { toast(e.message); }
+          try { await erase(d); docs = docs.filter((x) => x.id !== d.id); draw(); } catch (e) { toast(e.message); }
         }, "small")] };
-    })));
-  };
+    }), { bulk: bulk(nav, projectId, bulkToVault((f) => f.id), bulkDelete((f) => erase(docs.find((d) => d.id === f.id)),
+      (gone) => { docs = docs.filter((d) => !gone.has(`doc:${d.id}`)); draw(); })) });
   async function add() {
     for (const file of await pick()) {
       toast(t("adding", { name: file.name }));
       try {
         const read = await textOf(file);
         if (!read.text?.trim()) throw new Error(read.scanned ? t("scanned") : t("empty_file"));
-        const doc = { id: uuid(), name: file.name, mime: file.type || "application/octet-stream", size: file.size, projectId, memory,
+        const doc = { id: uuid(), name: file.name, mime: file.type || "application/octet-stream", size: file.size, projectId, memory, ...(assistantId ? { assistantId } : {}),
           passages: 0, chars: read.text.length, createdAt: Date.now(), updatedAt: Date.now() };
         await api.putAttachment(doc.id, file, file.name);
         const parts = passages(read.text).map((x) => [x, { title: file.name, doc: doc.id }]);
@@ -189,27 +252,31 @@ async function documents(holder, projectId, memory) {
       } catch (e) { toast(t("file_failed", { name: `${file.name} (${e.message})` })); }
     }
   }
-  try { docs = live(await api.list("library")).filter((d) => (d.projectId || null) === projectId); draw(); }
+  try { docs = live(await api.list("library")).filter((d) => (d.projectId || null) === projectId && (d.assistantId || null) === assistantId); draw(); }
   catch (e) { clear(holder).append(failedCard(e)); }
 }
 
-async function creations(holder) {
+async function creations(holder, nav) {
   holder.append(spinner());
-  let items;
-  try { items = live(await api.list("creation")).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); }
-  catch (e) { clear(holder).append(failedCard(e)); return; }
+  let items, quiet, all = false;          // all: with what the discreet tools made, never remembered
+  try {
+    items = live(await api.list("creation")).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    quiet = await discreetly(items);
+  } catch (e) { clear(holder).append(failedCard(e)); return; }
+  const erase = async (c) => { await api.remove("creation", c.id); await api.removeAttachment(c.attachment).catch(() => {}); };
   const draw = () => {
-    clear(holder).append(section(t("creations"), viewButton(draw)));
-    if (!items.length) { holder.append(empty(t("no_creations"))); return; }
-    holder.append(fileView(items.map((c) => {
+    const some = quiet.shown(all), view = some.length ? list(some) : null;
+    clear(holder).append(section(t("creations"), quiet.button(all, () => { all = !all; draw(); }), view && selectButton(view), viewButton(draw)), view || empty(t("no_creations")));
+  };
+  const list = (some) => fileView(some.map((c) => {
       const f = fromCreation(c);
       return { ...f, actions: [downloadButton(f), iconButton("lock", t("to_vault"), async () => { try { await api.vault.fromAttachment(c.attachment); toast(t("in_vault")); } catch (e) { toast(e.message); } }, "small")] };
-    })));
-  };
+    }), { bulk: bulk(nav, null, bulkToVault((f) => items.find((c) => c.id === f.id).attachment), bulkDelete((f) => erase(items.find((c) => c.id === f.id)),
+      async (gone) => { items = items.filter((c) => !gone.has(`creation:${c.id}`)); quiet = await discreetly(items); draw(); })) });
   draw();
 }
 
-async function vaultView(holder) {
+async function vaultView(holder, nav) {
   clear(holder).append(spinner());
   let s;
   try { s = await api.vault.state(); } catch (e) { clear(holder).append(failedCard(e)); return; }
@@ -223,7 +290,7 @@ async function vaultView(holder) {
         const recovery = await api.vault.create(code.value);
         await dialog({ title: t("vault_recovery"), body: h("div", {}, h("p", { text: t("vault_recovery_hint") }), h("pre", { class: "raw", text: recovery })),
           buttons: [{ label: t("ok"), result: true }] });
-        vaultView(holder);
+        vaultView(holder, nav);
       } catch (e) { toast(e.message); }
     } })));
     return;
@@ -232,7 +299,7 @@ async function vaultView(holder) {
     forgetVault();
     const code = h("input", { class: "field", type: "password", autocomplete: "current-password",
       onkeydown: (e) => { if (e.key === "Enter") open(); } });
-    const open = async () => { try { await api.vault.open(code.value); vaultView(holder); } catch (e) { toast(e.status === 403 || e.status === 401 ? t("vault_wrong") : e.message); } };
+    const open = async () => { try { await api.vault.open(code.value); vaultView(holder, nav); } catch (e) { toast(e.status === 403 || e.status === 401 ? t("vault_wrong") : e.message); } };
     holder.append(h("div", { class: "card" }, field(t("vault_code"), code), h("button", { class: "btn", text: t("vault_open"), onclick: open })));
     holder.append(h("div", { class: "row", style: { marginTop: "12px" } }, h("button", { class: "btn secondary", text: t("vault_add_closed"), onclick: async () => {
       for (const f of await pick()) { try { await api.vault.add(f); toast(t("in_vault")); } catch (e) { toast(e.message); } }
@@ -243,15 +310,16 @@ async function vaultView(holder) {
   let items = [];
   try { items = await api.vault.list(); } catch (e) { holder.append(failedCard(e)); return; }
   holder.append(h("div", { class: "row", style: { marginBottom: "12px" } },
-    h("button", { class: "btn", text: t("add_files"), onclick: async () => { for (const f of await pick()) { try { await api.vault.add(f); } catch (e) { toast(e.message); } } vaultView(holder); } }),
-    h("button", { class: "btn secondary", text: t("vault_close"), onclick: async () => { await api.vault.close().catch(() => {}); forgetVault(); vaultView(holder); } })));
+    h("button", { class: "btn", text: t("add_files"), onclick: async () => { for (const f of await pick()) { try { await api.vault.add(f); } catch (e) { toast(e.message); } } vaultView(holder, nav); } }),
+    h("button", { class: "btn secondary", text: t("vault_close"), onclick: async () => { await api.vault.close().catch(() => {}); forgetVault(); vaultView(holder, nav); } })));
   if (!items.length) { holder.append(empty(t("vault_empty"))); return; }
   const grid = h("div");
-  const draw = () => clear(grid).append(section(t("vault"), viewButton(draw)), fileView(items.sort((a, b) => (b.at || 0) - (a.at || 0)).map((it) => {
+  const draw = () => { const view = list(); clear(grid).append(section(t("vault"), selectButton(view), viewButton(draw)), view); };
+  const list = () => fileView(items.sort((a, b) => (b.at || 0) - (a.at || 0)).map((it) => {
     const f = fromVault(it);
     return { ...f, actions: [downloadButton(f),
-      iconButton("delete", t("delete"), async () => { if (await confirm(t("delete_file"), it.name)) { try { await api.vault.remove(it.id); vaultView(holder); } catch (e) { toast(e.message); } } }, "small")] };
-  })));
+      iconButton("delete", t("delete"), async () => { if (await confirm(t("delete_file"), it.name)) { try { await api.vault.remove(it.id); vaultView(holder, nav); } catch (e) { toast(e.message); } } }, "small")] };
+  }), { bulk: bulk(nav, null, bulkDelete((f) => api.vault.remove(f.id), () => vaultView(holder, nav))) });
   draw();
   holder.append(grid);
 }
@@ -296,8 +364,8 @@ export async function tasks(body) {
     const subs = (task.subtasks || []).map((s) => ({ ...s }));
     const subsEl = h("div");
     const drawSubs = () => { clear(subsEl).append(...subs.map((s, i) => h("div", { class: "row" },
-      h("input", { type: "checkbox", checked: s.done, onchange: (e) => { s.done = e.target.checked; } }),
-      h("input", { class: "field", value: s.title, oninput: (e) => { s.title = e.target.value; } }),
+      h("input", { type: "checkbox", "aria-label": s.title || t("add_subtask"), checked: s.done, onchange: (e) => { s.done = e.target.checked; } }),
+      h("input", { class: "field", "aria-label": `${t("checklist")} ${i + 1}`, value: s.title, oninput: (e) => { s.title = e.target.value; } }),
       iconButton("delete", t("delete"), () => { subs.splice(i, 1); drawSubs(); }, "small"))),
     h("button", { class: "chip", text: t("add_subtask"), onclick: () => { subs.push({ id: uuid().replace(/-/g, "").slice(0, 12), title: "", done: false }); drawSubs(); } })); };
     drawSubs();
@@ -332,7 +400,7 @@ export async function tasks(body) {
       p.append(h("div", { class: "cat-head" },
         h("span", { class: "dot", style: { background: categoryColor(label) } }),
         h("button", { class: "cat-name", text: label, title: t("task_add_in", { cat: label }), onclick: () => add(cat) }),
-        h("button", { class: "cat-toggle", text: `${list.filter((x) => !x.done).length} ${isOpen ? "−" : "+"}`,
+        h("button", { class: "cat-toggle", "aria-label": `${label}, ${list.filter((x) => !x.done).length}`, "aria-expanded": isOpen ? "true" : "false", text: `${list.filter((x) => !x.done).length} ${isOpen ? "−" : "+"}`,
           onclick: () => { if (isOpen) open.delete(label); else open.add(label); keepOpen(); draw(); } })));
       if (isOpen) p.append(h("div", { class: "card list" }, list.map(taskRow)));
     }
@@ -389,6 +457,10 @@ export async function note(body, nav, id, setTitle) {
   title.addEventListener("input", later); text.addEventListener("input", later);
   window.addEventListener("hashchange", () => { if (timer) save(); }, { once: true });
   p.append(title, text, h("div", { class: "row", style: { justifyContent: "space-between", marginTop: "8px" } }, state,
+    seal.offered() ? h("button", { class: "btn secondary", text: t("seal_do"), onclick: async () => {
+      await save();
+      if (n && await sealNow(heading(n), () => seal.sealNote(n))) { clearTimeout(timer); timer = 0; nav.go("#/library/sealed"); }
+    } }) : null,
     h("button", { class: "btn danger", text: t("delete"), onclick: async () => {
       if (!n) { nav.go("#/notes"); return; }
       if (!await confirm(t("delete_note"), heading(n))) return;
@@ -493,14 +565,25 @@ export async function settings(body, nav, tab = "general") {
   else general(holder, nav);
 }
 
+/** The language and the size of the text. */
+function displayCard(holder) {
+  const mine = prefs();
+  const lang = h("select", { class: "field", onchange: (e) => { setPref("lang", e.target.value); window.location.reload(); } }, h("option", { value: "", text: t("language_auto") }),
+    Object.entries(LANGUAGES).map(([k, name]) => h("option", { value: k, text: name, lang: k, selected: k === mine.lang })));
+  const size = h("select", { class: "field", onchange: (e) => a11y.setSize(e.target.value) },
+    a11y.SIZES.map((x) => h("option", { value: x, text: `${Math.round(x * 100)} %`, selected: x === mine.textSize })));
+  holder.append(section(t("display")), h("div", { class: "card" }, field(t("language"), lang), field(t("text_size"), size)));
+}
+
 async function general(holder, nav) {
   if (config.local) { 
-    await localSettings(holder); connectionsCard(holder); importCard(holder, nav);
+    displayCard(holder); await localSettings(holder); connectionsCard(holder); importCard(holder, nav);
     holder.append(h("p", { class: "caption", style: { textAlign: "center", marginTop: "24px" }, text: `${config.name} · ${t("local_mode")}` }));
     return;
   }
   const mine = prefs();
   const who = auth.profile();
+  displayCard(holder);
   // The model
   const model = h("select", { class: "field", onchange: (e) => setPref("model", e.target.value) }, h("option", { value: "", text: t("model_default") }));
   api.models().then((m) => {
@@ -519,28 +602,15 @@ async function general(holder, nav) {
       setPref("location", v);
       if (v && navigator.geolocation) navigator.geolocation.getCurrentPosition(() => {}, () => toast(t("location_refused")));
     }), h("p", { class: "caption", text: t("send_location_hint") }), field(t("usual_place"), place)));
-  // Notifications
-  const state = h("p", { class: "caption" });
-  const box = h("div", { class: "card" });
-  const drawPush = async () => {
-    clear(box);
-    const s = await push.state();
-    box.append(checkbox(t("notifications_on"), s.on, async (v) => {
-      try { if (v) await push.enable(); else await push.disable(); } catch (e) { toast(e.message); }
-      drawPush();
-    }), state);
-    state.textContent = s.reason ? t(s.reason) : t("notifications_hint");
-    if (s.reason && s.reason !== "push_denied") box.querySelector("input").disabled = true;
-  };
-  holder.append(section(t("notifications")), box);
-  drawPush();
+  notificationsCard(holder, section);
   if (who?.profile !== "child") connectionsCard(holder);
   importCard(holder, nav);
+  backupCard(holder, section, row);
   // Account
   holder.append(section(t("account")), h("div", { class: "card list" },
     row(who?.name || "", [who?.username, who?.profile === "admin" ? t("admin") : who?.profile === "child" ? t("child") : ""].filter(Boolean).join(" · "),
       { lead: icon("account") }),
-    row(t("sign_out"), "", { lead: icon("logout"), onclick: async () => { await push.disable().catch(() => {}); try { await auth.signOut(); location.hash = ""; } catch (e) { toast(`${t("unavailable")} (${e.message})`); } } })));
+    row(t("sign_out"), "", { lead: icon("logout"), onclick: async () => { await push.disable().catch(() => {}); await seal.close(); try { await auth.signOut(); location.hash = ""; } catch (e) { toast(`${t("unavailable")} (${e.message})`); } } })));
   // New versions of the server's services, when its administrator turned that on (gateway.toml, check_releases).
   if (who?.profile === "admin") {
     const news = h("div");
@@ -573,6 +643,7 @@ async function people(holder) {
   if (auth.profile()?.profile !== "admin") { holder.append(empty(t("unavailable"))); return; }
   holder.append(spinner());
   let data, cut = null;                     // cut: whose access is cut; null when the gateway is older
+  let invites = null;                       // null: accounts are made at the sign-in server only
   const label = (p) => ({ admin: t("admin"), child: t("child"), user: t("person"), "": p.lastSeen ? t("person") : t("people_never") })[p.profile] ?? p.profile;
   const nameOf = (id) => data.people.find((p) => p.id === id)?.name || id.split(":").pop();
 
@@ -585,7 +656,7 @@ async function people(holder) {
   }
 
   async function load() {
-    try { [data, cut] = await Promise.all([api.people(), api.access().catch(() => null)]); } catch (e) { clear(holder).append(failedCard(e)); return; }
+    try { [data, cut, invites] = await Promise.all([api.people(), api.access().catch(() => null), api.provisioning().then((x) => x.enabled ? x : null, () => null)]); } catch (e) { clear(holder).append(failedCard(e)); return; }
     draw();
   }
   /** Makes the change, then shows what the server has; what was refused is said. */
@@ -600,7 +671,38 @@ async function people(holder) {
         row(t("group_new"), "", { lead: icon("plus"), onclick: () => ask(t("group_new"), "", (v) => run(() => api.makeGroup(v))) })),
       section(t("people")), h("p", { class: "caption", text: t("people_hint") }),
       h("div", { class: "card list" }, data.people.map((p) => row(p.name, [isCut(p) ? t("people_cut") : "", label(p), ...p.groups.map((n) => data.groups.find((g) => g.name === n)?.label || n)].filter(Boolean).join(" · ")
-        + (p.devices.length ? ` — ${p.devices.map((d) => d.name).join(", ")}` : ""), { onclick: () => person(p) }))));
+        + (p.devices.length ? ` — ${p.devices.map((d) => d.name).join(", ")}` : ""), { onclick: () => person(p) })),
+        invites && row(t("invite_person"), "", { lead: icon("plus"), onclick: invite })));
+    if (invites?.invitations.length) holder.append(section(t("invitations")), h("p", { class: "caption", text: t("invitations_hint") }),
+      h("div", { class: "card list" }, invites.invitations.map((i) => row(i.name || i.email,
+        [i.name ? i.email : "", t(i.profile === "child" ? "child" : "person"), ago(i.at, config.lang)].filter(Boolean).join(" · "),
+        { onclick: invites.revocable ? () => takeBack(i) : null }))));
+  }
+
+  /** A new person: their account is made at the sign-in server, which says how they start. */
+  async function invite() {
+    const email = h("input", { class: "field", type: "email", maxlength: 254, autocomplete: "off", "aria-label": t("invite_email") });
+    const name = h("input", { class: "field", maxlength: 200, autocomplete: "off", "aria-label": t("name") });
+    const who = h("select", { class: "field", "aria-label": t("invite_profile") }, h("option", { value: "user", text: t("invite_adult") }), h("option", { value: "child", text: t("child") }));
+    const wrong = h("p", { class: "wrong", role: "alert", hidden: true });
+    let busy = false;
+    const send = async () => {
+      if (busy) return undefined;
+      busy = true; wrong.hidden = true;
+      try { return await api.provision({ email: email.value.trim(), name: name.value.trim(), profile: who.value }); }
+      catch (e) { wrong.textContent = e.message; wrong.hidden = false; return undefined; } finally { busy = false; }
+    };
+    const made = await dialog({ title: t("invite_person"), body: h("div", {}, field(t("invite_email"), email), field(t("name"), name), field(t("invite_profile"), who),
+      h("p", { class: "caption", text: t("invite_hint") }), wrong), buttons: [{ label: t("cancel"), kind: "secondary", result: null }, { label: t("invite_do"), value: send }] });
+    if (!made) return;
+    await load();
+    await dialog({ title: t("invited", { name: made.name || made.email }), body: h("div", {}, h("p", { text: made.activation || t("invite_activation") }),
+      h("p", { text: t("invite_address") }), h("pre", { class: "raw", text: location.origin })), buttons: [done] });
+  }
+
+  async function takeBack(i) {
+    if (await dialog({ title: t("invite_back_title", { name: i.name || i.email }), body: h("p", { text: t("invite_back_confirm") }), buttons: [
+      { label: t("cancel"), kind: "secondary", result: false }, { label: t("invite_back"), kind: "danger", result: true }] })) await run(() => api.unprovision(i.id));
   }
 
   const switches = (items) => h("div", {}, items.map(([text, on, change]) => checkbox(text, on, (v) => run(() => change(v)))));

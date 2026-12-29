@@ -1,8 +1,9 @@
 // Airanis Web: the routes, the drawer, and the state shared by the views (conversations, projects, the mini-app catalog).
 // #/c/<id> a conversation (#/chat/<id> too, the links of notifications), #/new/<id> one not saved yet, #/apps the
-// mini-apps, #/app/<id> one of them, #/p/<key> a page of one, #/projects, #/project/<id>, #/library/<tab>, #/tasks,
+// mini-apps, #/app/<id> one of them, #/p/<key> a page of one, #/projects, #/project/<id>, #/assistants, #/library/<tab>, #/tasks,
 // #/notes, #/note/<id>, #/calendar, #/settings/<tab>.
 
+import * as a11y from "./a11y.js";
 import { h, icon, iconButton, clear, toast, dialog } from "./ui.js";
 import { config, loadConfig, t } from "./config.js";
 import * as auth from "./auth.js";
@@ -10,9 +11,14 @@ import * as api from "./api.js";
 import * as chat from "./chat.js";
 import * as miniapp from "./miniapp.js";
 import * as views from "./views.js";
+import { assistants } from "./assistants.js";
 import * as push from "./push.js";
+import * as seal from "./seal.js";
+import { sealNow } from "./sealview.js";
 import * as sharing from "./sharing.js";
 import { prefs } from "./prefs.js";
+import { highlightsWith, writesWith } from "./viewer.js";
+import { changesPart } from "./commands.js";
 import { firstRun } from "./localviews.js";
 
 const state = {
@@ -33,7 +39,11 @@ function pages() { try { return JSON.parse(sessionStorage.getItem(PAGES) || "{}"
 
 function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
 
-function openDrawer(open) { app.classList.toggle("drawer-open", open); scrim.hidden = !open; }
+function openDrawer(open) {
+  app.classList.toggle("drawer-open", open); scrim.hidden = !open;
+  if (open) drawer.querySelector("button")?.focus();
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !scrim.hidden) { openDrawer(false); main.querySelector(".topbar button")?.focus(); } });
 scrim.addEventListener("click", () => openDrawer(false));
 
 // Store ---------------------------------------------------------------------------------------------------------------
@@ -106,6 +116,7 @@ function drawDrawer() {
     nav(t("calendar"), "calendar", "#/calendar", current === "#/calendar"),
     nav(t("notes"), "note", "#/notes", current.startsWith("#/note")),
     nav(t("projects"), "folder", "#/projects", current.startsWith("#/project")),
+    nav(t("assistants"), "account", "#/assistants", current === "#/assistants"),
     // Local mode: no library (it reads documents on the server) and no mini-apps (the server's catalog).
     config.local ? null : nav(t("library"), "library", "#/library/documents", current.startsWith("#/library")),
     config.local ? null : nav(t("mini_apps"), "apps", "#/apps", current.startsWith("#/app") || current.startsWith("#/p/"))));
@@ -145,7 +156,7 @@ function view(title, opts) {
   return body;
 }
 
-function showChat(conv, prompt = "") {
+function showChat(conv, prompt = "", files = []) {
   clear(main);
   const actions = [];
   if (!conv.sharedOwner && !config.local) actions.push(iconButton("share", t("share"), async () => {
@@ -157,10 +168,14 @@ function showChat(conv, prompt = "") {
       const input = h("input", { class: "field", value: conv.title || "" });
       const choice = await dialog({ title: conv.title || t("rename"), body: h("div", { class: "form-field" }, h("label", { text: t("title_prompt") }), input), buttons: [
         { label: t("delete"), kind: "danger", result: "delete" },
+        ...(seal.offered() && !sharing.isShared(conv) && !chat.busy(conv) ? [{ label: t("seal_do"), kind: "secondary", result: "seal" }] : []),
         { label: t("cancel"), kind: "secondary", result: null },
         { label: t("rename"), value: () => "rename" },
       ] });
       if (choice === "rename" && input.value.trim()) { conv.title = input.value.trim(); conv.updatedAt = Date.now(); save(conv); showChat(conv); }
+      if (choice === "seal" && await sealNow(conv.title || "…", async () => { await saving.get(conv.id); await seal.sealConversation(conv.id, chat.memoriesOf(conv, state.projects)); })) {
+        state.conversations.delete(conv.id); drawDrawer(); go("#/library/sealed");
+      }
       if (choice === "delete" && await dialog({ title: t("delete_confirm"), body: h("p", { text: sharing.isShared(conv) ? t("delete_shared", { name: conv.title }) : conv.title }),
         buttons: [{ label: t("cancel"), kind: "secondary", result: false }, { label: t("delete"), kind: "danger", result: true }] })) {
         state.conversations.delete(conv.id);
@@ -176,7 +191,7 @@ function showChat(conv, prompt = "") {
   const body = h("div", { style: { flex: "1", minHeight: "0" } });
   main.append(bar, body);
   chat.render(body, conv, {
-    projects: conv.sharedOwner ? sharing.shared.projects : state.projects, prompt, saved: () => state.conversations.has(conv.id),
+    projects: conv.sharedOwner ? sharing.shared.projects : state.projects, prompt, files, saved: () => state.conversations.has(conv.id),
     refresh: async () => { const news = await sharing.refresh(conv, () => chat.busy(conv) || saving.get(conv.id)?.pending); if (news) { sharing.seen(conv.id); drawDrawer(); } return news; },
     save: (c) => { save(c); kept(); bar.querySelector("h1").textContent = c.title || config.name; if (bar.isConnected && location.hash !== `#/c/${encodeURIComponent(c.id)}`) history.replaceState(null, "", `#/c/${encodeURIComponent(c.id)}`); },
     changed: () => drawDrawer(),
@@ -226,15 +241,19 @@ const navCtx = {
   state, go, save, refresh: () => drawDrawer(),
   apps: (all = false) => loadApps(false, all),
   reload: async () => { await loadConversations(); drawDrawer(); },
-  newChat: (projectId) => {
+  newChat: (projectId, files = [], assistant = null, prompt = "") => {
     const conv = chat.newConversation();
+    if (assistant) conv.assistant = assistant;
     conv.projectId = projectId || null;
     const theirs = state.projects.has(projectId) ? null : sharing.shared.projects.get(projectId);
     if (theirs) Object.assign(conv, { sharedOwner: theirs.sharedOwner, sharedOwnerName: theirs.sharedOwnerName });
-    state.drafts.set(conv.id, { conv, prompt: "" });
+    state.drafts.set(conv.id, { conv, prompt, files });
     go(`#/new/${encodeURIComponent(conv.id)}`);
   },
 };
+
+writesWith((text) => navCtx.newChat(null, [], null, text));
+highlightsWith((file) => { if (!chat.attach(file)) navCtx.newChat(null, [file]); }, changesPart);
 
 function showView(title, fn, { back = false } = {}) {
   const body = view(title, { back });
@@ -292,6 +311,23 @@ function showSignIn(message = "") {
     h("button", { class: "btn", text: t("sign_in"), onclick: () => auth.signIn(location.hash).catch((e) => toast(t("sign_in_failed", { error: e.message }))) })));
 }
 
+/** A page captured by the optional browser extension.  Its data stays in the URL fragment (never in a request to a
+ * third party); the normal session flow preserves that fragment while the person signs in. */
+function capturePrompt(encoded) {
+  try {
+    if (encoded.length > 18000) return "";
+    const raw = atob(encoded.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((encoded.length + 3) % 4));
+    const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(raw, (c) => c.charCodeAt(0))));
+    const clean = (x, max) => String(x || "").replace(/\u0000/g, "").trim().slice(0, max);
+    const title = clean(data.title, 300);
+    const url = clean(data.url, 2000);
+    const selection = clean(data.selection, 8000);
+    if (!url || !/^https?:\/\//i.test(url)) return "";
+    return ["Conserve cette page dans ma bibliothèque puis résume-la.", title && `Titre : ${title}`, `Adresse : ${url}`,
+      selection && `Extrait choisi :\n${selection}`].filter(Boolean).join("\n\n");
+  } catch { return ""; }
+}
+
 function route() {
   if (!auth.isSignedIn()) { showSignIn(auth.sessionExpired() ? t("session_expired") : ""); return; }
   const hash = location.hash || "#/";
@@ -299,10 +335,16 @@ function route() {
   const id = decodeURIComponent(arg.split("?")[0]);          // the links of mentions say more after "?"
   drawDrawer();
   if ((kind === "c" || kind === "chat") && state.conversations.has(id)) showChat(state.conversations.get(id));
-  else if (kind === "new" && state.drafts.has(id)) { const d = state.drafts.get(id); showChat(d.conv, d.prompt); }
+  else if (kind === "new" && state.drafts.has(id)) { const d = state.drafts.get(id); showChat(d.conv, d.prompt, d.files); }
+  else if (kind === "capture") {
+    const prompt = capturePrompt(arg);
+    if (prompt) navCtx.newChat("", [], null, prompt);
+    else { toast(t("unavailable")); go("#/"); }
+  }
   else if (kind === "apps") showApps();
   else if (kind === "app") showApp(id);
   else if (kind === "p") showPage(id);
+  else if (kind === "assistants") showView(t("assistants"), (b) => assistants(b, navCtx));
   else if (kind === "projects") showView(t("projects"), (b) => views.projects(b, navCtx));
   else if (kind === "project") showView((state.projects.get(id) || sharing.shared.projects.get(id))?.name || t("projects"), (b) => views.project(b, navCtx, id), { back: true });
   else if (kind === "library") showView(t("library"), (b) => views.library(b, navCtx, id || "documents"));
@@ -322,8 +364,9 @@ async function render() {
   route();
 }
 
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => { route(); a11y.arrived(main); });
 window.addEventListener("airanis-signed-out", route);
+window.addEventListener("airanis-open", async (e) => { await loadConversations().catch(() => {}); go(e.detail); });      // a notification (push.js)
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", async (e) => {
   const d = e.data || {};
@@ -346,6 +389,7 @@ async function start() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   await render();
   if (auth.isSignedIn() && !config.local) push.renew();
+  a11y.start(); a11y.arrived(main);
   if (config.local) firstRun(() => go("#/settings/general"));
 }
 

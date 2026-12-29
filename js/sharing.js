@@ -10,6 +10,7 @@ import * as api from "./api.js";
 
 export const shared = {
   me: "",                         // my id in the store ("authelia:noemie")
+  assistants: new Map(),          // assistants shared with me: id -> assistant, with sharedOwner and sharedOwnerName
   projects: new Map(),            // projects shared with me: id -> project, with sharedOwner and sharedOwnerName
   mine: [],                       // what I share: {kind, id, member, memberName}
   mentions: [],                   // {owner, conversationId, messageIndex, authorName, title, excerpt}
@@ -36,7 +37,7 @@ export async function load(known) {
   if (who?.id) shared.me = who.id;
   if (mine) shared.mine = mine;
   if (mentions) shared.mentions = mentions;
-  const projects = new Map(), conversations = [];
+  const projects = new Map(), assistants = new Map(), conversations = [];
   const queue = [...theirs];
   const one = async () => {
     for (let item = queue.shift(); item; item = queue.shift()) {
@@ -46,11 +47,13 @@ export async function load(known) {
       if (!got?.data) continue;
       const data = own({ ...got.data, id: item.id }, item.owner, item.ownerName);
       if (item.kind === "project") projects.set(item.id, data);
-      else { readFrom(data, got.version); conversations.push(data); }
+      else if (item.kind === "assistant") assistants.set(item.id, data);
+      else if (item.kind === "conversation") { readFrom(data, got.version); conversations.push(data); }
     }
   };
   await Promise.all([one(), one(), one(), one()]);
   shared.projects = projects;
+  shared.assistants = assistants;
   return conversations;
 }
 
@@ -215,6 +218,6 @@ export async function share(kind, item, name) {
     return h("label", { class: "check" }, input, h("span", { text: label }));
   };
   await dialog({ title: t("share_title", { name }), body: h("div", {},
-    h("p", { class: "muted", text: t(kind === "project" ? "share_project_hint" : "share_chat_hint") }),
+    h("p", { class: "muted", text: t(kind === "project" ? "share_project_hint" : kind === "assistant" ? "share_assistant_hint" : "share_chat_hint") }),
     all.size ? [...all].map(line) : h("p", { text: t("share_nobody") })), buttons: [{ label: t("ok"), result: true }] });
 }

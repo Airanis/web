@@ -15,7 +15,7 @@ const select = (options, now, onchange) => h("select", { class: "field", onchang
 
 export function serverSettings(holder) {
   holder.append(h("p", { class: "intro", text: t("server_hint") }));
-  for (const part of [models, tools, limits]) { const box = h("div"); holder.append(box); part(box); }
+  for (const part of [state, models, tools, limits]) { const box = h("div"); holder.append(box); part(box); }
 }
 
 /** Draws with what the server answers; a call that changes something draws again, or says why not. */
@@ -28,6 +28,30 @@ function live(box, read, draw) {
   };
   read().then(show).catch((e) => { if (![403, 404].includes(e.status)) box.append(caption(e.message)); });
   return { show, act };
+}
+
+// Its state -----------------------------------------------------------------------------------------------------------------
+
+function state(box) {
+  const again = async () => { try { page.show(await api.adminState()); } catch { setTimeout(() => { if (box.isConnected) again(); }, 5000); } };
+  const page = live(box, () => api.adminState(), ({ checks, care }, act) => {
+    const line = (c) => h("div", { class: "item" }, h("span", { class: `state ${c.state}`, role: "img", "aria-label": t(`state_${c.state}`) }),
+      h("span", { class: "item-text" }, h("span", { class: "item-title", text: c.title }), h("span", { class: "item-sub", text: c.text })));
+    const wrong = checks.filter((c) => c.state !== "ok"), well = checks.filter((c) => c.state === "ok");
+    const last = care?.last, busy = ["asked", "running"].includes(last?.state);
+    // The gateway itself restarts during an update: asked again until it says how it went.
+    if (busy) setTimeout(() => { if (box.isConnected) again(); }, 5000);
+    const ask = async (what) => {
+      if (await dialog({ title: t(`care_${what}`), body: h("p", { text: t(`care_${what}_confirm`) }), buttons: [{ label: t("cancel"), kind: "secondary", result: false }, { label: t(`care_${what}`), result: true }] }))
+        act(() => api.adminCare(what), t("care_asked"));
+    };
+    return [section(t("server_state")), h("div", { class: "card list" }, wrong.map(line),
+      h("details", {}, h("summary", { text: t(wrong.length ? "state_rest" : "state_all", { count: well.length }) }), well.map(line)),
+      h("button", { class: "item", onclick: () => act(async () => {}, "") }, h("span", { class: "item-text" }, h("span", { class: "item-title", text: t("refresh") })))),
+      !care ? null : h("div", { class: "card" }, last ? h("p", { role: "status", text: `${t(`care_${last.do}`)} : ${t(`care_${last.state}`)}${last.text ? ` ${last.text}` : ""}` }) : null,
+        care.on ? h("div", { class: "row" }, h("button", { class: "btn secondary", disabled: busy, text: t("care_backup"), onclick: () => ask("backup") }),
+          care.update ? h("button", { class: "btn", disabled: busy, text: t("care_update"), onclick: () => ask("update") }) : null) : caption(t("care_off")))];
+  });
 }
 
 // Models --------------------------------------------------------------------------------------------------------------------

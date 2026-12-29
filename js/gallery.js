@@ -2,10 +2,12 @@
 // A thumbnail is made in the browser from the file itself, when its cell comes on screen, and kept in memory only: the
 // vault's are dropped when it closes, nothing decrypted is stored.
 
-import { h, icon, iconButton, clear, toast, dialog, showImage, ago } from "./ui.js";
+import { h, icon, iconButton, clear, toast, dialog, ago } from "./ui.js";
 import { config, t } from "./config.js";
 import * as api from "./api.js";
 import { saveBlob } from "./files.js";
+import { family, isText, redoText, showPages } from "./viewer.js";
+import * as collect from "./collect.js";
 
 const SIDE = 360;                          // of a thumbnail, in pixels
 const MAX_IMAGE = 20 * 1024 * 1024;        // heavier: its type only
@@ -13,9 +15,6 @@ const MAX_TEXT = 512 * 1024;
 const PAGE = 90;                           // cells shown before "show more"
 const AT_ONCE = 3;                         // files read at the same time
 const KEPT = 300;
-
-const TEXT = /^(text\/|application\/(json|xml|x-yaml|toml))/;
-const TEXT_NAME = /\.(txt|md|csv|tsv|json|ya?ml|toml|xml|srt|vtt|log|ini|py|js|sh|css)$/i;
 
 const unit = (en, fr) => config.lang === "fr" ? fr : en;
 const fileSize = (n) => n > 1e6 ? `${(n / 1e6).toFixed(1)} ${unit("MB", "Mo")}` : n > 1e3 ? `${Math.round(n / 1e3)} ${unit("kB", "ko")}` : `${n} ${unit("B", "o")}`;
@@ -46,7 +45,7 @@ function next() {
 
 async function make(f) {
   if (isImage(f)) {
-    const b = await f.load();
+    const b = await (f.small || f.load)();
     const bitmap = await createImageBitmap(b);
     const scale = Math.min(1, SIDE / Math.min(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
@@ -64,7 +63,7 @@ async function make(f) {
 /** Whether something of the file can be shown small (a picture, the first lines of a text). */
 function drawable(f) {
   if (isImage(f)) return (f.size || 0) <= MAX_IMAGE;
-  return (TEXT.test(f.type) || TEXT_NAME.test(f.name)) && (f.size || 0) <= MAX_TEXT;
+  return isText(f) && (f.size || 0) <= MAX_TEXT;
 }
 
 function thumbOf(f) {
@@ -101,9 +100,9 @@ const observer = new IntersectionObserver((entries) => {
 
 function thumb(f) {
   const type = String(f.type);
-  const el = h("span", { class: "thumb" }, icon(isImage(f) ? "image" : type.startsWith("video/") ? "play" : type.startsWith("audio/") ? "sound" : "file"),
+  const el = h("span", { class: "thumb" }, icon(f.veiled ? "eyeoff" : isImage(f) ? "image" : type.startsWith("video/") ? "play" : type.startsWith("audio/") ? "sound" : "file"),
     extension(f.name) ? h("span", { class: "thumb-type", text: extension(f.name) }) : null);
-  if (drawable(f)) { seen.set(el, f); observer.observe(el); }
+  if (!f.veiled && drawable(f)) { seen.set(el, f); observer.observe(el); }
   return el;
 }
 
@@ -118,48 +117,128 @@ export function viewButton(redraw) {
   return iconButton(list ? "apps" : "menu", t(list ? "as_gallery" : "as_list"), () => { localStorage.setItem(VIEW, list ? "gallery" : "list"); redraw(); });
 }
 
-/** A picture opens large, anything else is downloaded. */
-async function show(f) {
-  try {
-    const b = await f.load();
-    if (!isImage(f)) { saveBlob(b, f.name); return; }
-    const url = URL.createObjectURL(b);
-    await showImage(url, { alt: f.name, buttons: [iconButton("download", t("download"), () => saveBlob(b, f.name))] });
-    URL.revokeObjectURL(url);
-  } catch (e) { toast(`${t("unavailable")} (${e.message})`); }
+/** Opens [f] over the page; swiping goes along those of [files] of its kind. A sound is downloaded. */
+async function show(f, files) {
+  if (!family(f)) { try { saveBlob(await f.load(), f.name); } catch (e) { toast(`${t("unavailable")} (${e.message})`); } return; }
+  const near = f.veiled ? [f] : files.filter((x) => family(x) === family(f));
+  await showPages(near, near.indexOf(f));
 }
+
+/** The finger still down after a long press: lifted, its click goes to nothing (a menu may have opened under it). */
+export function unclicked() {
+  const drop = (e) => { e.stopPropagation(); e.preventDefault(); };
+  const over = () => { for (const k of ["pointerup", "pointercancel"]) document.removeEventListener(k, over, true); setTimeout(() => document.removeEventListener("click", drop, true), 60); };
+  document.addEventListener("click", drop, true);
+  for (const k of ["pointerup", "pointercancel"]) document.addEventListener(k, over, true);
+}
+
+/** The button that starts choosing files of [view] (a fileView with [bulk]). */
+export const selectButton = (view) => iconButton("check", t("select"), () => view.select());
 
 /**
  * [files]: {key, name, type, size, at, sub, load() -> Blob, actions: [buttons]}. With [picked] (a Map key -> file), a
- * touch chooses instead of opening, and [onpick] is told.
+ * touch chooses instead of opening, and [onpick] is told. [bulk]: what can be done to several files at once,
+ * [{icon, label, danger, hidden(), run(files) -> false to keep them chosen}]; a long press (Ctrl or Shift and a click) or
+ * .select() starts choosing. [onhold](file): a long press, or a right click, asks this instead. A file's [label] shows in
+ * place of its name; [veiled]: its picture is neither shown nor read before a touch, which then opens this one alone.
+ * [onopen](file): a touch asks this instead of opening the file.
  */
-export function fileView(files, { picked = null, onpick = null } = {}) {
-  const root = h("div");
-  let shown = PAGE;
-  const list = !picked && asList();
-  const draw = () => {
-    clear(root);
-    const some = files.slice(0, shown);
-    const touch = (f, el) => {
-      if (!picked) { show(f); return; }
-      if (picked.has(f.key)) picked.delete(f.key); else picked.set(f.key, f);
-      el.classList.toggle("on", picked.has(f.key)); el.setAttribute("aria-pressed", String(picked.has(f.key)));
+export function fileView(files, { picked = null, onpick = null, bulk = null, onhold = null, onopen = null } = {}) {
+  const root = h("div"), body = h("div"), bar = h("div", { class: "bulk-bar", role: "toolbar", hidden: true });
+  root.append(bar, body);
+  let shown = PAGE, chosen = null, last = -1, held = 0, justHeld = false, working = false;
+  const choosing = () => picked || chosen;
+
+  const begin = (f = null) => { chosen = new Map(f ? [[f.key, f]] : []); last = f ? files.indexOf(f) : -1; draw(); };
+  const end = () => { chosen = null; draw(); };
+  root.choosing = () => !!chosen;
+  root.select = (f = null) => { if (bulk && !chosen) begin(f); else if (chosen && !working) end(); };
+
+  function drawBar() {
+    bar.hidden = !chosen;
+    if (!chosen) return;
+    const all = chosen.size === files.length;
+    clear(bar).append(iconButton("close", t("cancel"), () => { if (!working) end(); }, "small"), h("span", { class: "bulk-count", text: t("n_selected", { n: chosen.size }) }),
+      h("button", { class: "chip small", text: t(all ? "select_none" : "select_all"), onclick: () => { if (working) return; chosen = new Map(all ? [] : files.map((f) => [f.key, f])); draw(); } }),
+      h("span", { class: "bulk-actions" }, working ? h("span", { class: "spinner" }) : bulk.filter((a) => !a.hidden?.()).map((a) => {
+        const b = iconButton(a.icon, a.label, async () => {
+          working = true; drawBar();
+          let done;
+          try { done = await a.run([...chosen.values()]); } catch (e) { toast(e.message); done = false; }
+          working = false;
+          if (root.isConnected) { if (done === false) drawBar(); else end(); }
+        }, a.danger ? "danger" : "");
+        b.disabled = !chosen.size;
+        return b;
+      })));
+  }
+
+  function draw() {
+    clear(body);
+    drawBar();
+    const some = files.slice(0, shown), list = !picked && asList();
+    const on = (f) => !!choosing()?.has(f.key);
+    const touch = (f, el, e) => {
+      if (justHeld) { justHeld = false; return; }          // the click that ends a long press
+      if (working) return;
+      if (!choosing()) {
+        if (bulk && (e.ctrlKey || e.metaKey || e.shiftKey)) begin(f); else if (onopen) onopen(f); else show(f, files);
+        return;
+      }
+      const map = choosing(), i = files.indexOf(f);
+      if (chosen && e.shiftKey && last >= 0) { for (const x of files.slice(Math.min(i, last), Math.max(i, last) + 1)) map.set(x.key, x); last = i; draw(); return; }
+      last = i;
+      if (map.has(f.key)) map.delete(f.key); else map.set(f.key, f);
+      el.classList.toggle("on", on(f)); el.setAttribute("aria-pressed", String(on(f)));
+      if (chosen) drawBar();
       onpick?.();
     };
-    const sub = (f) => [f.sub, fileSize(f.size || 0), when(f.at)].filter(Boolean).join(" · ");
-    if (list) root.append(h("div", { class: "card list" }, some.map((f) => h("div", { class: "item" },
-      icon(isImage(f) ? "image" : "file"), h("button", { class: "item-text", onclick: () => show(f) }, h("span", { class: "item-title", text: f.name }), h("span", { class: "item-sub", text: sub(f) })),
-      h("span", { class: "item-actions" }, f.actions || [])))));
-    else root.append(h("div", { class: "gallery files" }, some.map((f) => {
-      const b = h("button", { class: `cell-open ${picked?.has(f.key) ? "on" : ""}`, title: `${f.name}\n${sub(f)}`, "aria-label": f.name,
-        "aria-pressed": picked ? String(picked.has(f.key)) : null, onclick: () => touch(f, b) }, thumb(f), h("span", { class: "caption", text: f.name }));
-      return h("div", { class: "cell" }, b, f.actions?.length && !picked ? h("div", { class: "cell-actions" }, f.actions) : null);
-    })));
-    if (files.length > shown) root.append(h("div", { class: "row", style: { marginTop: "12px" } },
+    const open = (f, attrs, ...kids) => {
+      const b = h("button", { ...attrs, class: `${attrs.class} ${on(f) ? "on" : ""}`, "aria-pressed": choosing() ? String(on(f)) : null, onclick: (e) => touch(f, b, e) }, kids);
+      if (bulk) {
+        const stop = () => clearTimeout(held);
+        b.addEventListener("pointerdown", (e) => { justHeld = false; stop(); if (e.pointerType === "touch" && !chosen) held = setTimeout(() => { justHeld = true; navigator.vibrate?.(15); unclicked(); if (onhold) { onhold(f); } else begin(f); }, 500); });
+        for (const k of ["pointerup", "pointermove", "pointercancel", "pointerleave"]) b.addEventListener(k, (e) => { if (k !== "pointermove" || Math.hypot(e.movementX, e.movementY) > 3) stop(); });
+        b.addEventListener("contextmenu", (e) => { if (e.pointerType === "touch") e.preventDefault(); else if (onhold && !chosen) { e.preventDefault(); onhold(f); } });
+      }
+      return b;
+    };
+    const sub = (f) => [f.sub, f.size === undefined ? "" : fileSize(f.size || 0), when(f.at)].filter(Boolean).join(" · ");
+    if (list) body.append(h("div", { class: "card list" }, some.map((f) => h("div", { class: "item" },
+      icon(isImage(f) ? "image" : "file"), open(f, { class: "item-text" }, h("span", { class: "item-title", text: f.label || f.name }), h("span", { class: "item-sub", text: sub(f) })),
+      chosen ? null : h("span", { class: "item-actions" }, f.actions || [])))));
+    else body.append(h("div", { class: "gallery files" }, some.map((f) => h("div", { class: "cell" },
+      open(f, { class: "cell-open", title: `${f.label || f.name}\n${sub(f)}`, "aria-label": f.label || f.name }, thumb(f), h("span", { class: "caption", text: f.label || f.name })),
+      f.actions?.length && !choosing() ? h("div", { class: "cell-actions" }, f.actions) : null))));
+    if (files.length > shown) body.append(h("div", { class: "row", style: { marginTop: "12px" } },
       h("button", { class: "btn secondary", text: t("show_more", { n: files.length - shown }), onclick: () => { shown += PAGE; draw(); } })));
-  };
+  }
   draw();
   return root;
+}
+
+/** Runs [job] on each file, one after the other; says how many failed. Returns those done. */
+export async function each(files, job) {
+  const done = [];
+  for (const f of files) { try { await job(f); done.push(f); } catch { /* counted below */ } }
+  if (done.length < files.length) toast(t("n_failed", { n: files.length - done.length }));
+  return done;
+}
+
+/** The files themselves (File objects), to attach or to share. */
+export async function asFiles(files) {
+  const out = [];
+  await each(files, async (f) => out.push(new File([await f.load()], f.name || "file", { type: f.type })));
+  return out;
+}
+
+/** The creations to show, and the button that shows or hides those of the discreet tools (null when there is none). */
+export async function discreetly(items) {
+  const groups = await api.discreetGroups();
+  const secret = (c) => groups.has(c.recipe?.group || c.source || "");
+  const n = items.filter(secret).length;
+  return { shown: (all) => all ? items : items.filter((c) => !secret(c)),
+    button: (all, toggle) => n ? iconButton(all ? "eyeoff" : "eye", t(all ? "discreet_hide" : "discreet_show", { n }), toggle) : null };
 }
 
 // The person's files, in one shape ----------------------------------------------------------------------------------
@@ -170,26 +249,32 @@ const recent = (files) => files.sort((a, b) => (b.at || 0) - (a.at || 0));
 export const fromDocument = (d) => ({ key: `doc:${d.id}`, id: d.id, name: d.name || "", type: d.mime || "", size: d.size || 0, at: d.createdAt || 0,
   load: () => api.blob({ attachment: d.id }) });
 export const fromCreation = (c) => ({ key: `creation:${c.id}`, id: c.id, name: c.filename || c.title || "", type: c.type || "", size: c.size || 0, at: c.createdAt || 0,
-  sub: c.title && c.title !== c.filename ? c.title : "", load: () => api.blob(c) });
+  sub: c.title && c.title !== c.filename ? c.title : "", redo: redoText(c), load: () => api.blob(c) });
 export const fromVault = (v) => ({ key: `vault:${v.id}`, id: v.id, name: v.name || "", type: v.type || "", size: v.size || 0, at: v.at || 0, sub: v.source || "",
   load: () => api.vault.get(v.id) });
 
 // Picking for a message ----------------------------------------------------------------------------------------------
 
-/** Files of the library, the creations or the vault, chosen for a message: File objects ([] when cancelled). */
+/** Files of the library, the creations, the vault or a collection of the server, chosen for a message: File objects ([] when cancelled). */
 export async function choose(from = "documents") {
   const picked = new Map();
   const tabs = h("div", { class: "chips", style: { marginBottom: "12px" } }), holder = h("div", { class: "picker" });
   let tab = from, turn = 0, okButton = null;
+  let kept = [], shown = false;                         // the server's collections, a tab each; their pictures: hidden until asked for
+  const open = {};                                      // group -> the collection shown
+  const away = () => { if (document.hidden && shown) { shown = false; if (tab.startsWith("in.")) draw(); } };
+  document.addEventListener("visibilitychange", away);
   const count = () => { okButton ||= holder.closest(".dialog")?.querySelector("footer .btn:last-child"); if (okButton) { okButton.disabled = !picked.size; okButton.textContent = picked.size ? t("attach_n", { n: picked.size }) : t("attach_do"); } };
   const put = (files) => { clear(holder).append(files.length ? fileView(recent(files), { picked, onpick: count }) : h("p", { class: "muted", text: t("empty") })); };
+  const drawTabs = () => clear(tabs).append(...[["documents", t("documents")], ["creations", t("creations")], ["vault", t("vault")], ...kept.map((g) => [`in.${g.group}`, g.label])].map(([k, label]) =>
+    h("button", { class: `chip ${k === tab ? "on" : ""}`, text: label, onclick: () => { tab = k; draw(); } })));
   async function draw() {
     const mine = ++turn;
-    clear(tabs).append(...[["documents", t("documents")], ["creations", t("creations")], ["vault", t("vault")]].map(([k, label]) =>
-      h("button", { class: `chip ${k === tab ? "on" : ""}`, text: label, onclick: () => { tab = k; draw(); } })));
+    drawTabs();
     clear(holder).append(h("span", { class: "spinner" }));
     try {
-      if (tab === "vault") {
+      if (tab.startsWith("in.")) await collection(tab.slice(3), () => mine === turn);
+      else if (tab === "vault") {
         const s = await api.vault.state();
         if (mine !== turn) return;
         if (!s.exists) { clear(holder).append(h("p", { class: "muted", text: t("vault_none") })); return; }
@@ -199,10 +284,39 @@ export async function choose(from = "documents") {
         put(items.map(fromVault));
         holder.prepend(h("p", { class: "caption", text: t("vault_attach_hint") }));
       } else {
-        const files = tab === "creations" ? live(await api.list("creation")).map(fromCreation) : live(await api.list("library")).map(fromDocument);
-        if (mine === turn) put(files);
+        if (tab === "documents") { const files = live(await api.list("library")).map(fromDocument); if (mine === turn) put(files); return; }
+        const quiet = await discreetly(live(await api.list("creation")));
+        const redraw = (all) => {
+          put(quiet.shown(all).map(fromCreation));
+          const b = quiet.button(all, () => redraw(!all));
+          if (b) holder.prepend(h("div", { class: "row end" }, b));
+        };
+        if (mine === turn) redraw(false);
       }
     } catch (e) { if (mine === turn) clear(holder).append(h("p", { class: "muted", text: `${t("unavailable")} (${e.message})` })); }
+  }
+  /** The collections of [group], one of them open; [still](): nothing else was asked for meanwhile. */
+  async function collection(group, still) {
+    const l = await collect.names(group);
+    if (!still()) return;
+    if (l.ready === false) {
+      clear(holder).append(h("p", { text: l.message || t("unavailable") }), collect.unlockable(l) ? h("button", { class: "btn", text: t("vault_open"), onclick: async () => { if (await collect.unlock(l)) draw(); } }) : "");
+      return;
+    }
+    const all = l.items || [], name = [open[group], l.open].find((n) => all.some((c) => c.name === n)) || all[0]?.name;
+    if (!name) { clear(holder).append(h("p", { class: "muted", text: t("col_none") })); return; }
+    const d = await collect.show(group, name), items = d.items || [];
+    if (!still()) return;
+    const redraw = () => {
+      const by = new Map();                             // under the titles their server gives them
+      for (const i of items) by.set(i.section || "", [...(by.get(i.section || "") || []), { key: `col:${group}:${name}:${i.id}`, id: i.id, name: i.id, type: "image/jpeg", label: i.caption || i.id, veiled: !shown,
+        load: () => collect.file(group, name, i.id), small: () => collect.file(group, name, i.id, true) }]);
+      clear(holder).append(h("div", { class: "row", style: { marginBottom: "10px" } }, h("div", { class: "chips", style: { flex: "1" } }, all.map((c) => h("button", { class: `chip small ${c.name === name ? "on" : ""}`, "aria-pressed": String(c.name === name),
+        text: `${c.name} · ${c.count}`, onclick: () => { open[group] = c.name; draw(); } }))),
+      items.length ? iconButton(shown ? "eyeoff" : "eye", t(shown ? "col_hide" : "col_show"), () => { shown = !shown; redraw(); }) : ""),
+      ...items.length ? [...by].flatMap(([title, some]) => [title ? h("h3", { text: title }) : "", fileView(some, { picked, onpick: count })]) : [h("p", { class: "muted", text: d.message || t("col_empty") })]);
+    };
+    redraw();
   }
   function locked() {
     const code = h("input", { class: "field", type: "password", autocomplete: "current-password", "aria-label": t("vault_code"), placeholder: t("vault_code"),
@@ -214,10 +328,13 @@ export async function choose(from = "documents") {
   const asked = dialog({ title: t("attach_from_mine"), body: h("div", {}, tabs, holder), buttons: [
     { label: t("cancel"), kind: "secondary", result: null }, { label: t("attach_do"), result: true }] });
   count(); draw();
-  if (!await asked) return [];
+  collect.groups().then((all) => { if (all.length) { kept = all; drawTabs(); } });
+  const ok = await asked;
+  document.removeEventListener("visibilitychange", away);
+  if (!ok) return [];
   const out = [];
   for (const f of picked.values()) {
-    try { out.push(new File([await f.load()], f.name || "file", { type: f.type })); }
+    try { const b = await f.load(); out.push(new File([b], f.name || "file", { type: f.key.startsWith("col:") && b.type || f.type })); }
     catch (e) { toast(t("file_failed", { name: f.name })); }
   }
   return out;

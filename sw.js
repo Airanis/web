@@ -6,11 +6,11 @@
 // Change the version with the files: the old copies are then dropped. Named after the worker's folder too: two copies
 // of the app on one site (the server's, and local mode's under /local/) keep their own caches.
 const PREFIX = "airanis-web-";
-const CACHE = `${PREFIX}v25-${self.registration.scope}`;
-const SHELL = ["./", "index.html", "css/app.css", "js/app.js", "js/ui.js", "js/config.js", "js/auth.js", "js/api.js", "js/md.js",
-  "js/widgets.js", "js/miniapp.js", "js/chat.js", "js/commands.js", "js/views.js", "js/files.js", "js/gallery.js", "js/local.js", "js/prefs.js", "js/push.js",
-  "js/sharing.js", "js/anonymize.js", "js/localdb.js", "js/localcal.js", "js/localharness.js", "js/sent.js", "js/localviews.js", "js/import.js", "js/connections.js", "js/mcp.js", "js/run.js", "run.html", "js/server.js", "anonymize/rules.json",
-  "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "config.json"];
+const CACHE = `${PREFIX}v35-${self.registration.scope}`;
+const SHELL = ["./", "index.html", "css/app.css", "js/app.js", "js/ui.js", "js/config.js", "js/lang/de.js", "js/lang/es.js", "js/lang/it.js", "js/auth.js", "js/api.js", "js/md.js",
+  "js/widgets.js", "js/picks.js", "js/miniapp.js", "js/chat.js", "js/commands.js", "js/mentions.js", "js/thumbs.js", "js/views.js", "js/files.js", "js/gallery.js", "js/viewer.js", "js/zone.js", "js/collect.js", "js/collections.js", "js/local.js", "js/live.js", "js/a11y.js", "js/prefs.js", "js/push.js", "js/devices.js", "js/seal.js", "js/sealview.js",
+  "js/sharing.js", "js/anonymize.js", "js/localdb.js", "js/localcal.js", "js/localharness.js", "js/sent.js", "js/localviews.js", "js/import.js", "js/connections.js", "js/backup.js", "js/assistants.js", "js/mcp.js", "js/run.js", "run.html", "js/server.js", "anonymize/rules.json",
+  "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "config.json", "connectors.json"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}).then(() => self.skipWaiting()));
@@ -46,7 +46,7 @@ self.addEventListener("push", (e) => {
     e.waitUntil(self.clients.matchAll({ type: "window" }).then((list) => list.forEach((c) => c.postMessage({ type: "sync", kind: d.kind }))));
     return;
   }
-  const target = d.conversationId ? `#/c/${encodeURIComponent(d.conversationId)}` : "";
+  const target = d.conversationId ? `#/c/${encodeURIComponent(d.conversationId)}` : d.category === "server" ? "#/settings/server" : "";
   e.waitUntil(self.registration.showNotification(d.title || "Airanis", {
     body: d.body || "", tag: d.tag || undefined, icon: "icons/icon-192.png", badge: "icons/icon-192.png",
     data: { target, url: d.url || "" },

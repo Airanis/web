@@ -75,6 +75,11 @@ export async function layout(app, label, prompt, tools, settings, regenerate = f
   return json(`${config.harnessPath}/miniapps/layout`, { method: "POST", body: { app, label, prompt, tools, settings, regenerate } });
 }
 
+/** Ready-made instructions from the harness. A preset is copied into an assistant and remains editable. */
+export async function assistantPresets() {
+  return (await json(`${config.harnessPath}/assistant/presets`)).presets || [];
+}
+
 /**
  * Sends the conversation and calls onEvent for each event of the NDJSON stream (see the harness's loop.py):
  * {text} {status, detail} {tool_call} {widget} {creation} {done, tools_used} {error}. When the stream ends without
@@ -154,6 +159,14 @@ export async function list(kind) {
   return records(await json(`${config.storePath}/entities/${enc(kind)}?records_only=1`));
 }
 
+/** One document, as the store has it now: {id, data, version, deleted}. */
+export async function one(kind, id) { return records({ records: [await json(`${config.storePath}/entities/${enc(kind)}/${enc(id)}`)] })[0]; }
+
+/** The sealing key's document; [known]: the version it replaces ("" for the first one). The store refuses otherwise (409). */
+export async function putKey(data, known) {
+  return json(`${config.storePath}/entities/sealkey/main${known ? `?known=${enc(known)}` : ""}`, { method: "PUT", body: data });
+}
+
 export async function put(kind, id, data) {
   if (config.local) return localdb.put(kind, id, data);
   return json(`${config.storePath}/entities/${enc(kind)}/${enc(id)}`, { method: "PUT", body: data });
@@ -180,7 +193,7 @@ export async function putConversation(owner, id, data, base) {
 }
 /** {data, version}, or {unchanged} when it is still version [known]. */
 export async function conversation(owner, id, known = 0) { return parsed(await json(`${conversationPath(owner, id)}?known=${known}`)); }
-export async function sharedWithMe() { return (await json(`${config.storePath}/shared?metadata_only=1`)).items || []; }
+export async function sharedWithMe() { return (await json(`${config.storePath}/shared?metadata_only=1&kinds=conversation,project,assistant`)).items || []; }
 export async function sharedItem(owner, kind, id) { return parsed(await json(`${config.storePath}/shared/${enc(owner)}/${enc(kind)}/${enc(id)}`)); }
 export async function sharedPeople(owner, kind, id) { return (await json(`${config.storePath}/shared/${enc(owner)}/${enc(kind)}/${enc(id)}/people`)).people || []; }
 export async function sharesMine() { return (await json(`${config.storePath}/shares/mine`)).shares || []; }
@@ -225,6 +238,16 @@ export async function putAttachment(id, file, name) {
     headers: { "Content-Type": file.type || "application/octet-stream", "X-Airanis-Filename": enc(name || file.name || "file") } });
 }
 
+let discreet = null;
+/** Tool groups whose creations stay hidden until asked for (harness creations.py): a Set. The last one known when the
+ *  server does not answer; none with a server that has no such setting. */
+export async function discreetGroups() {
+  const KEY = "airanis.discreet";
+  if (discreet) return discreet;
+  try { discreet = new Set((await json(`${config.harnessPath}/creations/discreet`)).groups || []); localStorage.setItem(KEY, JSON.stringify([...discreet])); return discreet; }
+  catch (e) { return new Set(e.status === 404 ? [] : JSON.parse(localStorage.getItem(KEY) || "[]")); }
+}
+
 export async function removeAttachment(id) {
   return json(`${config.storePath}/attachments/${enc(id)}`, { method: "DELETE" });
 }
@@ -237,8 +260,16 @@ export async function models() { return config.local ? localHarness.models() : j
 export async function adminModels(method = "GET", body) { return json(`${config.harnessPath}/admin/models`, { method, body }); }
 export async function adminPull(method, name) { return json(`${config.harnessPath}/admin/models/pull`, { method, body: name ? { name } : undefined }); }
 export async function adminTools(method = "GET", group = "", body) { return json(`${config.harnessPath}/admin/tools${group ? `/${enc(group)}` : ""}`, { method, body }); }
+/** Is the server well: {checks: [{id, state, title, text}], care: {on, update, last}} (gateway). */
+export async function adminState() { return json("/admin/state"); }
+/** Asks the machine for a "backup" or an "update" (gateway care.py). */
+export async function adminCare(what) { return json("/admin/care", { method: "POST", body: { do: what } }); }
 export async function adminLimits(method = "GET", rules) { return json("/admin/limits", { method, body: rules && { rules } }); }
 
+/** Invitations (administrators; the gateway's, when its sign-in provider can make accounts): {enabled, activation, revocable, invitations}. */
+export async function provisioning() { return json("/admin/provisioning"); }
+export async function provision(person) { return json("/admin/provisioning", { method: "POST", body: person }); }
+export async function unprovision(id) { return json(`/admin/provisioning/${enc(id)}`, { method: "DELETE" }); }
 /** Whose access is cut, and cutting it or giving it back (administrators; the gateway's): {editable, cut: [{id, at, by}], background}. */
 export async function access() { return json("/admin/access"); }
 export async function setAccess(person, cut) { return json(`/admin/access/${enc(person)}`, { method: "PUT", body: { cut } }); }
@@ -267,6 +298,15 @@ export async function occurrences(start, end) {
   return (await json(`${config.harnessPath}/calendar/occurrences?start=${start}&end=${end}`)).items || [];
 }
 
+/** Speech by the server, when it has some: {stt, tts}; a recording to text; a text to sound. */
+export async function voiceOffer() { return json(`${config.harnessPath}/voice`); }
+export async function voiceTranscribe(blob) {
+  const form = new FormData();
+  form.append("file", blob, `said.${(blob.type.split("/")[1] || "webm").split(";")[0]}`);
+  return (await json(`${config.harnessPath}/voice/transcribe?language=${config.lang}`, { method: "POST", body: form })).text || "";
+}
+export async function voiceSpeak(text, language) { return (await request(`${config.harnessPath}/voice/speak`, { method: "POST", body: { text, language } })).blob(); }
+
 /** The text of a file the browser cannot read (PDF, Word, OpenDocument…): {text, scanned}. */
 export async function extract(file) {
   return json(`${config.harnessPath}/extract`, { method: "POST", body: file,
@@ -279,6 +319,21 @@ export async function extract(file) {
 export async function indexPassages(name, group, passages) {
   const items = passages.map(([text, meta], i) => ({ id: `${group}-${i}`, text, meta }));
   return json(`${config.memoryPath}/memories/${enc(name)}/bulk`, { method: "POST", body: { groupe: group, items } });
+}
+
+/** What memory [name] drew from a conversation. */
+export async function forgetConversation(name, id) { return json(`${config.memoryPath}/memories/${enc(name)}/conversations/${enc(id)}`, { method: "DELETE" }); }
+export async function remember(name, text) { return json(`${config.memoryPath}/memories/${enc(name)}/store`, { method: "POST", body: { text, kind: "fact" } }); }
+
+/** Everything in memory [name]. */
+export async function forgetAll(name) {
+  if (config.local) { for (const x of await localdb.items(name)) await localdb.forget(x.id); return; }
+  const base = `${config.memoryPath}/memories/${enc(name)}/items`;
+  for (let left = 200; left; left--) {                 // a page at a time, until none is left
+    const { items } = await json(`${base}?limit=500`);
+    if (!items?.length) return;
+    for (const x of items) await json(`${base}/${enc(x.id)}`, { method: "DELETE" });
+  }
 }
 
 // Vault ----------------------------------------------------------------------------------------------------------------
@@ -328,3 +383,20 @@ export const vault = {
 export async function pushKey() { return json(`${config.storePath}/push/key`); }
 export async function pushSubscribe(sub) { return json(`${config.storePath}/push/subscribe`, { method: "POST", body: sub }); }
 export async function pushUnsubscribe(endpoint) { return json(`${config.storePath}/push/unsubscribe`, { method: "POST", body: { endpoint } }); }
+
+/** The devices told of something: {types, devices: [{id, label, kind, off, hidden, live}]} (store devices.py). */
+export async function pushDevices() { return json(`${config.storePath}/push/devices`); }
+export async function pushDevice(id, change) { return json(`${config.storePath}/push/devices/${enc(id)}`, { method: change ? "PUT" : "DELETE", body: change }); }
+export async function pushTest(id) { return json(`${config.storePath}/push/devices/${enc(id)}/test`, { method: "POST", body: {} }); }
+/** The live channel, open as long as [signal] lets it: a Response to read line by line. */
+export async function pushLive(device, after, signal) { return request(`${config.storePath}/push/live?device=${enc(device)}&after=${after}`, { signal }); }
+
+// The account's backup (gateway: /auth/backup) ------------------------------------------------------------------------
+
+/** Everything the server keeps of the person, in a file encrypted with [password]. Rejects when it is cut on the way. */
+export async function backup(password) { return (await request("/auth/backup", { method: "POST", body: { password } })).blob(); }
+
+/** Brings back what is missing from such a file: {restored, kept, files, vault, memories}. */
+export async function restore(file, password) {
+  return json("/auth/backup", { method: "PUT", body: new Blob([file], { type: "application/octet-stream" }), headers: { "X-Airanis-Password": enc(password) } });
+}
