@@ -129,6 +129,30 @@ def scenario(browser, errors):
         document.querySelector('.composer textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true })); }""")
     expect(g.locator(".chip.attachment")).to_have_text("town.txt×"); field.press("Enter"); shows("Done 7.")
     assert [f["name"] for f in asked[-1]["files"]] == ["town.txt"] and "Lyon" in asked[-1]["messages"][-1]["content"]
+    # Shortcuts: made in Settings, written out before sending, kept on the server.
+    said = lambda: asked[-1]["messages"][-1]["content"]
+    def add(name, text):
+        g.get_by_role("button", name="New shortcut").click()
+        g.locator("#shortcut-name").fill(name); g.locator("#shortcut-text").fill(text); g.get_by_role("button", name="Save", exact=True).click()
+    g.goto(site + "/#/settings/general")
+    add("/get-weather", "x"); expect(g.locator(".dialog")).to_contain_text("/get-weather exists already"); g.locator("#shortcut-name").fill("")
+    g.get_by_role("button", name="Save", exact=True).click(); expect(g.locator(".dialog")).to_contain_text("A name and a text are needed")
+    expect(g.locator(".dialog")).to_contain_text("{text} is replaced"); g.screenshot(path=str(out / "shortcut-edit.png")); g.get_by_role("button", name="Cancel").click()
+    add("/ mini", "/get-weather days=3"); expect(g.locator(".dialog")).to_have_count(0)
+    add("Brief", "Sum up in $& three points: {texte}. Be brief."); expect(g.locator(".dialog")).to_have_count(0)
+    add("MINI", "again"); expect(g.locator(".dialog")).to_contain_text("/MINI exists already"); g.get_by_role("button", name="Cancel").click()
+    expect(g.locator(".item-title", has_text="/mini")).to_have_count(1); g.screenshot(path=str(out / "shortcuts-settings.png"))
+    g.goto(site + "/"); g.reload(); before = len(asked)          # from the server, nothing left in the page
+    field.press_sequentially("/mi"); expect(menu).to_have_count(1); expect(menu).to_contain_text("Shortcuts"); field.press("Enter"); expect(field).to_have_value("/mini ")
+    field.press_sequentially("Lyon"); expect(hint).to_contain_text("Will send: /get-weather days=3 Lyon"); expect(hint).to_contain_text("The weather"); g.screenshot(path=str(out / "shortcut-hint.png"))
+    field.press("Enter"); shows(f"Done {before + 1}.")
+    assert asked[-1]["command"] == "weather.get_weather" and said() == "/get-weather days=3 Lyon", asked[-1]
+    field.press_sequentially("/brief the news"); field.press("Enter"); shows(f"Done {before + 2}.")
+    assert "command" not in asked[-1] and said() == "Sum up in $& three points: the news. Be brief.", asked[-1]
+    field.press_sequentially("/minis x"); field.press("Enter"); shows(f"Done {before + 3}."); assert said() == "/minis x"
+    g.goto(site + "/#/settings/general"); g.locator(".item", has_text="/mini").click(); g.get_by_role("button", name="Delete").click()
+    expect(g.locator(".dialog")).to_contain_text("deleted from all your devices"); g.locator(".dialog .btn.danger").click()
+    expect(g.locator(".item-title", has_text="/mini")).to_have_count(0); expect(g.locator(".item-title", has_text="/Brief")).to_have_count(1)
 
 
 stand = subprocess.Popen([sys.executable, "-B", str(pathlib.Path(o.store) / "tools/stand.py"), "--port", str(o.port), "--web", str(HERE)])

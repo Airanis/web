@@ -30,6 +30,9 @@ Apache-2.0. Part of [Airanis](https://github.com/airanis).
   (the browser's, or a usual place) are chosen in Settings.
 - **Commands**: "/" and the first letters list the server's tools; the one chosen runs at once, without the model, on the text
   written, `option=value` and the file attached (else the latest one of the conversation that suits).
+- **Shortcuts** (Settings; not for a child): a `/name` of your own stands for a longer text, a command with its options or an ordinary
+  request; `{text}` says where what you write goes, else it goes at the end. The app writes it out before sending; kept in the store
+  (kind `preference`), the same on the phone.
 - **Projects**: their conversations, sub-projects, library; created and edited here (name, instructions, parent,
   colour, deep thinking, pinned, archived).
 - **Sharing**: a conversation (the share button) or a project with people or a group of the server; everyone reads and

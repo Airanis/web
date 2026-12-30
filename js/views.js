@@ -20,6 +20,7 @@ import { localSettings } from "./localviews.js";
 import { importCard, connectionsCard } from "./connections.js";
 import { serverSettings } from "./server.js";
 import { backupCard } from "./backup.js";
+import { shortcutsCard } from "./shortcuts.js";
 
 // Small pieces -----------------------------------------------------------------------------------------------------------
 
@@ -577,7 +578,7 @@ function displayCard(holder) {
 
 async function general(holder, nav) {
   if (config.local) { 
-    displayCard(holder); await localSettings(holder); connectionsCard(holder); importCard(holder, nav);
+    displayCard(holder); await localSettings(holder); shortcutsCard(holder); connectionsCard(holder); importCard(holder, nav);
     holder.append(h("p", { class: "caption", style: { textAlign: "center", marginTop: "24px" }, text: `${config.name} · ${t("local_mode")}` }));
     return;
   }
@@ -595,6 +596,7 @@ async function general(holder, nav) {
   holder.append(section(t("chat")), h("div", { class: "card" },
     field(t("model"), model), field(t("personal_instructions"), instructions),
     checkbox(t("deep_thinking"), mine.think, (v) => setPref("think", v))));
+  if (who?.profile !== "child") shortcutsCard(holder);
   // Where I am
   const place = h("input", { class: "field", value: mine.place, placeholder: t("usual_place_hint"), onchange: (e) => setPref("place", e.target.value) });
   holder.append(section(t("location")), h("div", { class: "card" },
