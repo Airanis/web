@@ -1,16 +1,10 @@
 **Trial version** of Airanis on the computer, provided without warranty: please read [this first](https://airanis.org/legal.html#disclaimer).
 
-**New in 0.3.0**
+**New in 0.4.0**
 
-- **Languages**: German, Spanish and Italian, beside English and French.
-- **Voice**: show the assistant the camera or the screen during a conversation; only to your server or your own Ollama, never to a third party.
-- **Pictures**: highlight a part to change only that one*; several chosen in a grid; one after the other, full screen; the server's collections in the library*.
-- **Assistants** of your own, to share or send as a file; a list of known services to connect to.
-- **Your data***: sealed conversations and notes the server cannot read; a backup of your whole account in one encrypted file; what each device is told.
-- **For everyone**: works with the keyboard and a screen reader; the size of the text.
-- **For administrators***: the state of the server, backup and update from the app, inviting people.
+- **Shortcuts**, in Settings: a `/name` of your own stands for a longer text, a command with its options or an ordinary request (`/mini the news` for `Summarize in three points: the news`). With your server, the same on all your devices, once its web app is updated.
 
-\* With a server in version 0.4 and its new web app. [Full changelog](https://github.com/Airanis/web/blob/main/CHANGELOG.md).
+[Full changelog](https://github.com/Airanis/web/blob/main/CHANGELOG.md).
 
 **The app**
 
@@ -24,17 +18,9 @@
 
 **Version d'essai** d'Airanis sur ordinateur, fournie sans garantie : [à lire d'abord](https://airanis.org/legal.html#avertissement).
 
-**Nouveau dans la 0.3.0**
+**Nouveau dans la 0.4.0**
 
-- **Langues** : allemand, espagnol et italien, en plus du français et de l'anglais.
-- **Voix** : montrer la caméra ou l'écran à l'assistant pendant une conversation ; seulement à votre serveur ou à votre propre Ollama, jamais à un tiers.
-- **Images** : surligner une partie pour ne changer qu'elle* ; en choisir plusieurs dans une grille ; les faire défiler en plein écran ; les collections du serveur dans la bibliothèque*.
-- **Assistants** à vous, à partager ou à envoyer en fichier ; une liste de services connus à relier.
-- **Vos données*** : conversations et notes scellées que le serveur ne peut pas lire ; sauvegarde de tout votre compte dans un fichier chiffré ; ce que reçoit chaque appareil.
-- **Pour tous** : marche au clavier et avec un lecteur d'écran ; taille du texte.
-- **Pour les administrateurs*** : l'état du serveur, la sauvegarde et la mise à jour depuis l'app, les invitations.
-
-\* Avec un serveur en version 0.4 et sa nouvelle app web.
+- **Raccourcis**, dans les Paramètres : un `/nom` à vous remplace un texte plus long, une commande avec ses options ou une demande ordinaire (`/mini les nouvelles` pour `Résume en trois points : les nouvelles`). Avec votre serveur, les mêmes sur tous vos appareils, une fois son app web à jour.
 
 **L'app**
 

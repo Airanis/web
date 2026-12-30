@@ -3,9 +3,9 @@
 **Use it now** (trial version):
 
 - **In a browser**: [app.airanis.org](https://app.airanis.org/) (without a server)
-- **Windows**: [installer](https://github.com/Airanis/web/releases/download/desktop-v0.3.0/airanis-desktop-0.3.0-x64.exe) (not signed: More info › Run anyway)
-- **Debian, Ubuntu**: [.deb package](https://github.com/Airanis/web/releases/download/desktop-v0.3.0/airanis-desktop-0.3.0-amd64.deb)
-- **Other Linux**: [archive](https://github.com/Airanis/web/releases/download/desktop-v0.3.0/airanis-desktop-0.3.0-x64.tar.gz)
+- **Windows**: [installer](https://github.com/Airanis/web/releases/download/desktop-v0.4.0/airanis-desktop-0.4.0-x64.exe) (not signed: More info › Run anyway)
+- **Debian, Ubuntu**: [.deb package](https://github.com/Airanis/web/releases/download/desktop-v0.4.0/airanis-desktop-0.4.0-amd64.deb)
+- **Other Linux**: [archive](https://github.com/Airanis/web/releases/download/desktop-v0.4.0/airanis-desktop-0.4.0-x64.tar.gz)
 
 [All versions and checksums](https://github.com/Airanis/web/releases) · [Guide](https://airanis.org/install-web.html) · [Guide en français](https://airanis.org/fr/installer-web.html)
 
