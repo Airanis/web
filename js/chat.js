@@ -16,6 +16,7 @@ import * as sentView from "./sent.js";
 import { memoryOf } from "./assistants.js";
 import * as sharing from "./sharing.js";
 import * as commands from "./commands.js";
+import * as shortcuts from "./shortcuts.js";
 import * as mentions from "./mentions.js";
 import { thumb } from "./thumbs.js";
 import { family, opens } from "./viewer.js";
@@ -201,10 +202,14 @@ export function render(root, conv, ctx) {
   function suggestCommands() {
     const before = field.value.slice(0, field.selectionStart);
     if (suggestThings(before)) return;
-    const all = config.local || !/^\s*\//.test(field.value) ? [] : commands.list();
-    if (!all) commands.load().then(() => { if (root.isConnected) suggestCommands(); });
-    const found = commands.matching(before, all || []) || [];
-    const c = commands.named(field.value, all || []);
+    const slash = /^\s*\//.test(field.value);
+    const tools = config.local || !slash ? [] : commands.list();
+    const mine = slash ? shortcuts.list() : [];
+    if (!tools) commands.load().then(() => { if (root.isConnected) suggestCommands(); });
+    if (!mine) shortcuts.load().then(() => { if (root.isConnected) suggestCommands(); });
+    const all = shortcuts.withCommands(mine || [], tools || []);
+    const found = commands.matching(before, all) || [];
+    const c = commands.named(field.value, all);
     chosen = 0;
     clear(commandsEl);
     commandsEl.hidden = !found.length || (found.length === 1 && found[0] === c);
@@ -213,7 +218,10 @@ export function render(root, conv, ctx) {
     mark();
     commandEl.hidden = !c || !commandsEl.hidden;
     clear(commandEl);
-    if (!commandEl.hidden) commandEl.append(...expected(c));
+    if (commandEl.hidden) return;
+    if (!c.shortcut) { commandEl.append(...expected(c)); return; }
+    const written = shortcuts.expand(field.value, mine), tool = commands.named(written, tools || []);       // what will be sent
+    commandEl.append(h("strong", { text: t("shortcut_sends") }), ` ${written.length > 300 ? `${written.slice(0, 300)}…` : written}`, ...(tool ? [h("br"), ...expected(tool)] : []));
   }
   /** "#word:" and the first letters: what a tool server lets a message name (mentions.js). True: something is offered. */
   function suggestThings(before) {
@@ -393,10 +401,14 @@ export function render(root, conv, ctx) {
   let spoken = false;
 
   async function send() {
-    const text = field.value.trim();
+    let text = field.value.trim();
     if (pending.some((a) => a.name.endsWith("…"))) return;      // a file is still being read: it would be left out
     const ready = [...pending].sort((a, b) => !!a.zone - !!b.zone);       // the part is that of the last picture
     if ((!text && !ready.length) || inviting) return;
+    if (text.startsWith("/")) {                               // a shortcut: what it stands for is sent, and kept in the conversation
+      inviting = true;
+      try { text = shortcuts.expand(text, shortcuts.list() || await shortcuts.load()); } finally { inviting = false; }
+    }
     const command = config.local || !text.startsWith("/") ? null : commands.named(text, commands.list() || await commands.load());
     if (command?.confirm && await dialog({ title: `/${command.name}`, body: h("p", { text: t("command_confirm", { what: command.title }) }), buttons: [
       { label: t("cancel"), kind: "secondary", result: false }, { label: t("command_run"), result: true }] }) !== true) return;
